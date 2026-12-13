@@ -1,26 +1,39 @@
 # discratcher-holo-solver-plugin
 
-Official-style external Schema v1 plugin for **Discratcher** providing the portable Rust hologram solver and optical toolkit as a standalone cross-platform plugin.
+<p align="center">
+  English | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">正體中文</a>
+</p>
+
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPLv3-9045f9.svg)](./LICENSE)
+
+Standalone [Schema v1](https://github.com/whoiswei114514/Discratcher/blob/main/docs/PLUGIN_SPEC.md) external optical engine plugin for **[Discratcher](https://github.com/whoiswei114514/Discratcher)** ([Upstream](https://github.com/POPCORNBOOM/Discratcher)), providing the portable Rust hologram solver, Adaptive Hogel partitioning, enhanced spectral colour solver, colored 3D mesh loader, optical advisor, and headless preview renderer across Windows (`x86_64`), macOS (`aarch64` / `x86_64`), and Linux (`x86_64`).
 
 ## Install in Discratcher
 
 Open **Settings → Plugins** in Discratcher and install from GitHub:
 
-```
+```text
 whoiswei114514/discratcher-holo-solver-plugin
 ```
 
-(Or install via the `discratcher-mcp-plugin` tool `discratcher_install_plugin`.)
+(Or install via the [`discratcher-mcp-plugin`](https://github.com/whoiswei114514/discratcher-mcp-plugin) tool `discratcher_install_plugin`.)
 
 ## Features
 
-- **H1-H2 Sequence Multiplexing**: Concentric radial strips (`radialStrips`), rectangular Hogel grids (`hogelGrid`), angular sectors (`sectors`), and angle-switch cross-talk suppression.
-- **Enhanced Multi-Angle Spectral Colour Solver**: Full-colour 3D models (`colour: true`) and enhanced colour picture solving (`colourSolver: "enhanced"`).
-- **Spin Animation & Dead-Zone Harmonic Fill**: Full-spin animation support and dead-zone carrier fill (`deadZoneFill: "spinFill"`).
-- **Colored 3D Mesh Loader**: Vertex-color + baked UV texture atlas display meshes (`DMSH` v2) for glTF/GLB/OBJ/textured models.
-- **Co-Located Phone Flash & Rim Fiducial**: Declarative `uiPanels` adding the Phone Flash preset, `eyeOffsetMm`, and `fiducial` alignment marker directly in the Holo Designer.
-- **Optical Advisor & Headless Preview Renderer**: Powers `/advisor` and `/render-preview` for MCP and CLI automation.
+- **H1-H2 Sequence Multiplexing (`angle` / `radialStrips` / `hogelGrid` / `sectors`)**:
+  - `angle`: Joint tilt-angle solving on one shared grid with configurable off-angle suppression (`suppression`).
+  - `radialStrips`: Concentric radial strips isolating diffraction cells per frame.
+  - `hogelGrid`: Sub-millimetre radial/tangential H1-H2 hogel partitions with configurable `stripWidthMm`.
+  - `sectors`: Angular wedge partitioning for continuous 360° spin playback.
+- **Adaptive Hogel (`hogelMode`: `uniform` / `adaptive`)**:
+  - Independent toggle in the **Animation** inspector slot (`visibleWhen` `multiplex` is `hogelGrid` or `radialStrips`).
+  - `uniform` applies full-disc spatial partitioning everywhere; `adaptive` keeps static and near-static areas (plus dark backgrounds) on smooth full-frame joint solving, enabling dynamic 2-state clustering, optical separability gating, and feathered spatial Hogel partitioning only where real frame differences exist.
+- **Enhanced Multi-Angle Spectral Colour Solver**: Full-colour 3D models (`colour: true`) and enhanced colour picture solving (`colourSolver: "enhanced"` with ultra-low-frequency carriers and `±0.5°` pitch robustness, or `"original"`).
+- **Full-Angle Spin Solve & Dead-Zone Handling**: Toggle `spin` for dead-zone-free 360° tilt playback, or choose `deadZoneFill` (`"background"` soft dark background vs `"spinFill"` spin-angle fill) for fixed orientation.
+- **Colored 3D Mesh Loader (`DMSH` v2)**: Loads vertex colours and baked UV texture atlases for glTF / GLB / OBJ models.
+- **Phone Flash & Rim Alignment Fiducial (`sceneLighting`)**: Declarative `uiPanels` adding `Phone Flash` / `Center Eye` quick presets, `eyeOffsetMm`, and the rim alignment `fiducial` marker.
+- **Optical Advisor, Headless Preview Renderer & ISO Builder**: Persistent NDJSON JSON-RPC `worker` (`solveWeights`, `responseTables`, `prepare`, `loadMesh`, `advisor`, `renderPreview`) plus cancellable `build-iso` subprocess and the `Prewarm Optical Codebook` action.
 
 ## License
 
-GPL-3.0-or-later (same as Discratcher).
+`GPL-3.0-or-later` (same as Discratcher) — see [LICENSE](./LICENSE).
