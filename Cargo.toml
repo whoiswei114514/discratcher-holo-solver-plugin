@@ -1,6 +1,6 @@
 [package]
 name = "discratcher-holo-solver"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Portable Discratcher hologram solver, optical advisor, preview renderer, and colored 3D mesh loader plugin"
 license = "GPL-3.0-or-later"

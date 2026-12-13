@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "GPL-3.0-or-later",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -83,80 +83,83 @@
           "type": "select",
           "field": "multiplex",
           "label": "Multiplex mode",
-          "labelZh": "分帧复用模式",
+          "labelZh": "多帧复用方式",
           "default": "angle",
           "options": [
             {
               "value": "angle",
-              "label": "Angle switch",
-              "labelZh": "角度切换",
-              "help": "Multiplex frames across viewing tilt angles.",
-              "helpZh": "随盘片倾斜角度切换不同帧。"
+              "label": "Joint tilt-angle (shared grid)",
+              "labelZh": "联合倾斜角复用（同网格）",
+              "help": "Jointly solves frames in one shared disc grid with cross-talk suppression; smooth tilt switching (2–3 frames recommended for colour).",
+              "helpZh": "在同一圆盘网格中联合求解多帧并抑制邻帧串扰，倾转光盘即可平滑切换画面（彩色建议 2–3 帧）。"
             },
             {
               "value": "radialStrips",
               "label": "Concentric radial strips",
-              "labelZh": "同心圆环分带",
-              "help": "Interleave frames across concentric radial bands (H1/H2 style).",
-              "helpZh": "将各帧交替排布到同心圆环带中（H1/H2 方案）。"
+              "labelZh": "同心圆环条带",
+              "help": "Interleaves radial concentric strips to spatially isolate diffraction cells per frame.",
+              "helpZh": "交替排布径向同心条带单元，从空间域彻底隔离各帧衍射像素。"
             },
             {
               "value": "hogelGrid",
-              "label": "Hogel grid (H1-H2)",
-              "labelZh": "Hogel 方块阵列",
-              "help": "Divide the picture into rectangular hogels interleaved per frame for strong frame separation.",
-              "helpZh": "按矩形 Hogel 单元划分并交替分配各帧，显著增强分帧对比。"
+              "label": "H1-H2 hogel grid",
+              "labelZh": "H1-H2 全息方块阵",
+              "help": "Partitions the disc into sub-millimetre radial/tangential hogels per frame to eliminate tilt ghosting.",
+              "helpZh": "沿径向和切向划分亚毫米方块，交替写入不同帧，有效消除倾斜切换时的残影串扰。"
             },
             {
               "value": "sectors",
-              "label": "Angular sectors",
-              "labelZh": "扇区切片",
-              "help": "Assign each animation frame to its own angular wedge around the disc.",
-              "helpZh": "将每一帧分配到光盘圆周的独立扇区。"
+              "label": "Angular sectors (spin animation)",
+              "labelZh": "圆盘扇区旋转动画",
+              "help": "Assigns each frame to an angular wedge around the disc for continuous spin playback without tilt crosstalk.",
+              "helpZh": "将各帧分配到圆盘不同方位角扇区，随光盘匀速旋转连续播放，无倾转串扰。"
             }
           ]
         },
         {
           "type": "slider",
           "field": "stripWidthMm",
-          "label": "Hogel / strip width",
-          "labelZh": "带/块宽度",
+          "label": "Strip / hogel width",
+          "labelZh": "条带 / 方块宽度",
           "min": 0.2,
           "max": 4.0,
           "step": 0.05,
           "unit": " mm",
-          "default": 0.8,
+          "default": 0.25,
           "visibleWhen": { "field": "multiplex", "in": ["radialStrips", "hogelGrid"] }
         },
         {
           "type": "slider",
           "field": "suppression",
-          "label": "Ghost suppression",
-          "labelZh": "串扰抑制",
+          "label": "Off-angle suppression",
+          "labelZh": "异角抑暗强度",
           "min": 0,
           "max": 3.0,
           "step": 0.05,
-          "default": 1.25,
+          "default": 0.25,
           "visibleWhen": { "field": "multiplex", "equals": "angle" }
         },
         {
           "type": "toggle",
           "field": "spin",
-          "label": "Spinning disc mode",
-          "labelZh": "旋转观影模式",
-          "help": "Solve animation for full-rotation viewing instead of back-and-forth tilt.",
-          "helpZh": "为旋转光盘（而非左右摇摆）生成动画序列。",
+          "label": "Full-angle spin solve",
+          "labelZh": "全角度旋转求解",
+          "help": "Solve each cell at its brightest spin azimuth for full 360° tilt animation without dead zones; off solves at a fixed orientation.",
+          "helpZh": "每个像素按转到最亮方位时的角度求解倾斜多帧，整圈 360° 铺满动画且无死区；关闭则按固定方位求解（主视角最准）。",
           "default": false
         },
         {
-          "type": "select",
+          "type": "segmented",
           "field": "deadZoneFill",
-          "label": "Dead-zone fill",
-          "labelZh": "盲区填充策略",
+          "label": "Dead-zone handling",
+          "labelZh": "死区处理",
+          "help": "How fixed-orientation cells inside the dead zone are handled: soft dark background or spin-angle fill.",
+          "helpZh": "固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
           "default": "background",
+          "visibleWhen": { "field": "spin", "notEquals": true },
           "options": [
-            { "value": "background", "label": "Keep background", "labelZh": "保持背景" },
-            { "value": "spinFill", "label": "Spin-harmonic fill", "labelZh": "旋转谐波补全" }
+            { "value": "background", "label": "Soft dark background", "labelZh": "柔和暗背景" },
+            { "value": "spinFill", "label": "Spin-angle fill", "labelZh": "转角补刻" }
           ]
         }
       ]
@@ -174,19 +177,34 @@
           "default": "enhanced",
           "visibleWhen": { "field": "colour", "equals": true },
           "options": [
-            { "value": "enhanced", "label": "Enhanced spectral", "labelZh": "增强联合求解" },
-            { "value": "original", "label": "Classic", "labelZh": "经典求解" }
+            {
+              "value": "enhanced",
+              "label": "Enhanced (anti-dead-zone)",
+              "labelZh": "增强（抗死区）",
+              "help": "Uses ultra-low-frequency carriers, ±0.5° pitch robustness, and dead-zone handling for stable colour without pink dead zones.",
+              "helpZh": "使用超低频载波、±0.5° 俯仰稳健保护与可配置死区处理，色彩更稳且可消除粉红死区。"
+            },
+            {
+              "value": "original",
+              "label": "Original (Discratcher)",
+              "labelZh": "原版（Discratcher）",
+              "help": "Upstream Discratcher 5-view Oklab solver without ultra-low-frequency carriers or dead-zone darkening.",
+              "helpZh": "上游 Discratcher 原版 5 视角 Oklab 求解器（不含超低频载波与死区暗化处理）。"
+            }
           ]
         },
         {
-          "type": "select",
+          "type": "segmented",
           "field": "deadZoneFill",
-          "label": "Dead-zone fill",
-          "labelZh": "盲区填充策略",
+          "label": "Dead-zone handling",
+          "labelZh": "死区处理",
+          "help": "How fixed-orientation cells inside the dead zone are handled: soft dark background or spin-angle fill.",
+          "helpZh": "固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
           "default": "background",
+          "visibleWhen": { "field": "colour", "equals": true },
           "options": [
-            { "value": "background", "label": "Keep background", "labelZh": "保持背景" },
-            { "value": "spinFill", "label": "Spin-harmonic fill", "labelZh": "旋转谐波补全" }
+            { "value": "background", "label": "Soft dark background", "labelZh": "柔和暗背景" },
+            { "value": "spinFill", "label": "Spin-angle fill", "labelZh": "转角补刻" }
           ]
         }
       ]
@@ -205,7 +223,7 @@
             {
               "id": "flash",
               "label": "Phone Flash",
-              "labelZh": "手机闪光灯",
+              "labelZh": "手机闪光灯（近距同侧）",
               "patch": {
                 "lampMm": [0, 70, 300],
                 "distanceMm": 300,
@@ -237,7 +255,7 @@
           "type": "toggle",
           "field": "fiducial",
           "label": "Rim alignment fiducial",
-          "labelZh": "边缘对准标记",
+          "labelZh": "外圈光源方向刻度（对准光源观测）",
           "help": "Burn a tiny rim marker pointing toward the design lamp azimuth.",
           "helpZh": "在光盘边缘刻录一个指向设计光源方位的微小定位标记。",
           "default": false
