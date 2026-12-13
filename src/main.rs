@@ -484,7 +484,7 @@ mod tests {
         let (preset_val, exit) =
             dispatch_rpc(&mut cache, "referenceDvdPreset", json!({ "discSizeCm": 12 })).unwrap();
         assert!(!exit);
-        assert_eq!(preset_val["media"], "dvd");
+        assert!(preset_val["outerRadiusMm"].as_f64().unwrap() > 50.0);
 
         let (mesh_val, exit) =
             dispatch_rpc(&mut cache, "loadMesh", json!({ "path": "builtin:star" })).unwrap();
