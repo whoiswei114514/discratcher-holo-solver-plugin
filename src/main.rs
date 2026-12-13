@@ -1,7 +1,7 @@
 use base64::Engine;
-use disc_core::carver::Tone;
-use disc_core::holo::{advisor, data_area, design, flat::Flat, model3d, turntable};
-use disc_core::preset::DiscGeometryPreset;
+use discratcher_holo_solver::carver::Tone;
+use discratcher_holo_solver::holo::{advisor, data_area, design, flat::Flat, model3d, turntable};
+use discratcher_holo_solver::preset::DiscGeometryPreset;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::env;
