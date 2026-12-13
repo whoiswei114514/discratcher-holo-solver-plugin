@@ -1,0 +1,16 @@
+[package]
+name = "discratcher-holo-solver"
+version = "1.0.0"
+edition = "2021"
+description = "Portable Discratcher hologram solver, optical advisor, preview renderer, and colored 3D mesh loader plugin"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"
+memmap2 = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
+base64 = "0.22"
+sha2 = "0.10"
+zip = { version = "9", default-features = false }

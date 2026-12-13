@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target_id: windows-x86_64
+            bin: discratcher-holo-solver.exe
+            archive_cmd: Compress-Archive
+          - os: macos-latest
+            target_id: macos-aarch64
+            bin: discratcher-holo-solver
+            archive_cmd: zip
+          - os: macos-15-intel
+            target_id: macos-x86_64
+            bin: discratcher-holo-solver
+            archive_cmd: zip
+          - os: ubuntu-latest
+            target_id: linux-x86_64
+            bin: discratcher-holo-solver
+            archive_cmd: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release
+      - name: Package zip (Windows)
+        if: matrix.archive_cmd == 'Compress-Archive'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $stage = "stage/discratcher-holo-solver-plugin"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Force "target/release/${{ matrix.bin }}" "$stage/${{ matrix.bin }}"
+          Copy-Item -Force "discratcher-plugin.json" "$stage/discratcher-plugin.json"
+          Copy-Item -Force "README.md" "$stage/README.md"
+          Copy-Item -Force "LICENSE" "$stage/LICENSE"
+          $zip = "discratcher-holo-solver-plugin-$tag-${{ matrix.target_id }}.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          "ZIP_PATH=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Package zip (Unix)
+        if: matrix.archive_cmd == 'zip'
+        shell: bash
+        run: |
+          tag="${{ github.ref_name }}"
+          stage="stage/discratcher-holo-solver-plugin"
+          mkdir -p "$stage"
+          cp "target/release/${{ matrix.bin }}" "$stage/${{ matrix.bin }}"
+          chmod +x "$stage/${{ matrix.bin }}"
+          cp discratcher-plugin.json README.md LICENSE "$stage/"
+          zip_name="discratcher-holo-solver-plugin-${tag}-${{ matrix.target_id }}.zip"
+          (cd stage && zip -r "../$zip_name" discratcher-holo-solver-plugin)
+          echo "ZIP_PATH=$zip_name" >> "$GITHUB_ENV"
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP_PATH }}
+          generate_release_notes: true

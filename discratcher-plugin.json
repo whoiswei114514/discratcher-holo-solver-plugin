@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "id": "holo-solver",
+  "name": "Holo Solver Optical Engine",
+  "version": "1.0.0",
+  "description": "H1-H2 hogel solver, concentric radial strips & sector multiplexing, enhanced multi-angle spectral colour solver, spin dead-zone fill, colored 3D mesh loader, phone-flash lighting presets, optical advisor, and preview renderer.",
+  "author": "whoiswei114514",
+  "homepage": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
+  "categories": ["solver", "optics", "holography"],
+  "platforms": ["windows", "macos", "linux"],
+  "capabilities": [
+    "holoSolver",
+    "meshLoader",
+    "advisor",
+    "renderPreview",
+    "uiPanels",
+    "customActions"
+  ],
+  "actions": {
+    "status": {
+      "command": ["${pluginDir}/discratcher-holo-solver${exeExt}", "status"],
+      "timeoutMs": 5000
+    },
+    "custom": [
+      {
+        "id": "prewarm-codebook",
+        "label": "Prewarm Optical Codebook",
+        "description": "Verify the solver worker process starts and responds cleanly.",
+        "command": ["${pluginDir}/discratcher-holo-solver${exeExt}", "status"],
+        "timeoutMs": 5000
+      }
+    ]
+  },
+  "holoSolver": {
+    "priority": 100,
+    "workerCommand": ["${pluginDir}/discratcher-holo-solver${exeExt}", "worker"],
+    "buildIsoCommand": [
+      "${pluginDir}/discratcher-holo-solver${exeExt}",
+      "build-iso",
+      "--request",
+      "${requestPath}"
+    ],
+    "supports": [
+      "solveWeights",
+      "responseTables",
+      "prepare",
+      "buildIso",
+      "loadMesh",
+      "advisor",
+      "renderPreview"
+    ]
+  },
+  "uiPanels": [
+    {
+      "slot": "model",
+      "title": "Optical Solver",
+      "titleZh": "光学求解扩展",
+      "controls": [
+        {
+          "type": "segmented",
+          "field": "colour",
+          "label": "Channel mode",
+          "labelZh": "色彩模式",
+          "default": false,
+          "options": [
+            { "value": false, "label": "Monochrome", "labelZh": "单色" },
+            { "value": true, "label": "Colour", "labelZh": "全彩" }
+          ]
+        }
+      ]
+    },
+    {
+      "slot": "animation",
+      "title": "Sequence Multiplexing & Spin",
+      "titleZh": "序列复用与旋转求解",
+      "controls": [
+        {
+          "type": "select",
+          "field": "multiplex",
+          "label": "Multiplex mode",
+          "labelZh": "分帧复用模式",
+          "default": "angle",
+          "options": [
+            {
+              "value": "angle",
+              "label": "Angle switch",
+              "labelZh": "角度切换",
+              "help": "Multiplex frames across viewing tilt angles.",
+              "helpZh": "随盘片倾斜角度切换不同帧。"
+            },
+            {
+              "value": "radialStrips",
+              "label": "Concentric radial strips",
+              "labelZh": "同心圆环分带",
+              "help": "Interleave frames across concentric radial bands (H1/H2 style).",
+              "helpZh": "将各帧交替排布到同心圆环带中（H1/H2 方案）。"
+            },
+            {
+              "value": "hogelGrid",
+              "label": "Hogel grid (H1-H2)",
+              "labelZh": "Hogel 方块阵列",
+              "help": "Divide the picture into rectangular hogels interleaved per frame for strong frame separation.",
+              "helpZh": "按矩形 Hogel 单元划分并交替分配各帧，显著增强分帧对比。"
+            },
+            {
+              "value": "sectors",
+              "label": "Angular sectors",
+              "labelZh": "扇区切片",
+              "help": "Assign each animation frame to its own angular wedge around the disc.",
+              "helpZh": "将每一帧分配到光盘圆周的独立扇区。"
+            }
+          ]
+        },
+        {
+          "type": "slider",
+          "field": "stripWidthMm",
+          "label": "Hogel / strip width",
+          "labelZh": "带/块宽度",
+          "min": 0.2,
+          "max": 4.0,
+          "step": 0.05,
+          "unit": " mm",
+          "default": 0.8,
+          "visibleWhen": { "field": "multiplex", "in": ["radialStrips", "hogelGrid"] }
+        },
+        {
+          "type": "slider",
+          "field": "suppression",
+          "label": "Ghost suppression",
+          "labelZh": "串扰抑制",
+          "min": 0,
+          "max": 3.0,
+          "step": 0.05,
+          "default": 1.25,
+          "visibleWhen": { "field": "multiplex", "equals": "angle" }
+        },
+        {
+          "type": "toggle",
+          "field": "spin",
+          "label": "Spinning disc mode",
+          "labelZh": "旋转观影模式",
+          "help": "Solve animation for full-rotation viewing instead of back-and-forth tilt.",
+          "helpZh": "为旋转光盘（而非左右摇摆）生成动画序列。",
+          "default": false
+        },
+        {
+          "type": "select",
+          "field": "deadZoneFill",
+          "label": "Dead-zone fill",
+          "labelZh": "盲区填充策略",
+          "default": "background",
+          "options": [
+            { "value": "background", "label": "Keep background", "labelZh": "保持背景" },
+            { "value": "spinFill", "label": "Spin-harmonic fill", "labelZh": "旋转谐波补全" }
+          ]
+        }
+      ]
+    },
+    {
+      "slot": "picture",
+      "title": "Image Optical Solver",
+      "titleZh": "图片光学求解扩展",
+      "controls": [
+        {
+          "type": "segmented",
+          "field": "colourSolver",
+          "label": "Colour solver",
+          "labelZh": "彩色求解器",
+          "default": "enhanced",
+          "visibleWhen": { "field": "colour", "equals": true },
+          "options": [
+            { "value": "enhanced", "label": "Enhanced spectral", "labelZh": "增强联合求解" },
+            { "value": "original", "label": "Classic", "labelZh": "经典求解" }
+          ]
+        },
+        {
+          "type": "select",
+          "field": "deadZoneFill",
+          "label": "Dead-zone fill",
+          "labelZh": "盲区填充策略",
+          "default": "background",
+          "options": [
+            { "value": "background", "label": "Keep background", "labelZh": "保持背景" },
+            { "value": "spinFill", "label": "Spin-harmonic fill", "labelZh": "旋转谐波补全" }
+          ]
+        }
+      ]
+    },
+    {
+      "slot": "sceneLighting",
+      "title": "Flash & Eye Geometry",
+      "titleZh": "闪光灯与视线几何",
+      "controls": [
+        {
+          "type": "presetButtons",
+          "field": "_lightingPreset",
+          "label": "Quick viewing presets",
+          "labelZh": "快速观影预设",
+          "buttons": [
+            {
+              "id": "flash",
+              "label": "Phone Flash",
+              "labelZh": "手机闪光灯",
+              "patch": {
+                "lampMm": [0, 70, 300],
+                "distanceMm": 300,
+                "eyeOffsetMm": [0, 70]
+              }
+            },
+            {
+              "id": "centerEye",
+              "label": "Center Eye",
+              "labelZh": "居中视线",
+              "patch": {
+                "eyeOffsetMm": [0, 0]
+              }
+            }
+          ]
+        },
+        {
+          "type": "vec2",
+          "field": "eyeOffsetMm",
+          "label": "Eye offset (X / Y)",
+          "labelZh": "视线偏移 (X / Y)",
+          "min": -150,
+          "max": 150,
+          "step": 1,
+          "unit": " mm",
+          "default": [0, 0]
+        },
+        {
+          "type": "toggle",
+          "field": "fiducial",
+          "label": "Rim alignment fiducial",
+          "labelZh": "边缘对准标记",
+          "help": "Burn a tiny rim marker pointing toward the design lamp azimuth.",
+          "helpZh": "在光盘边缘刻录一个指向设计光源方位的微小定位标记。",
+          "default": false
+        }
+      ]
+    }
+  ]
+}
