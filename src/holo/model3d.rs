@@ -814,6 +814,25 @@ impl SequenceMultiplex {
     }
 }
 
+/// Spatial Hogel partitioning mode for `HogelGrid` / `RadialStrips` sequences.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HogelMode {
+    /// Uniform spatial partitioning across the full disc (backwards-compatible default).
+    #[default]
+    Uniform,
+    /// Adaptive spatial partitioning: static/near-static cells reuse full-frame joint
+    /// solving (`Angle`), enabling spatial Hogel partitioning only on genuinely differing
+    /// and optically separable regions with smooth boundary feathering.
+    Adaptive,
+}
+
+impl HogelMode {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Colour solver backend for a single-frame colour picture.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -874,6 +893,8 @@ struct LegacySceneSequence {
     #[serde(default)]
     pub multiplex: SequenceMultiplex,
     #[serde(default)]
+    pub hogel_mode: HogelMode,
+    #[serde(default)]
     pub strip_width_mm: Option<f64>,
     #[serde(default)]
     pub suppression: Option<f64>,
@@ -922,6 +943,7 @@ impl From<LegacySceneSequence> for SceneImage {
             frames,
             tilt_deg: seq.tilt_deg,
             multiplex: seq.multiplex,
+            hogel_mode: seq.hogel_mode,
             strip_width_mm: seq.strip_width_mm,
             suppression: seq.suppression,
             spin: seq.spin,
@@ -1117,6 +1139,9 @@ pub struct SceneImage {
     /// Multiplexing strategy for animated sequences: classic angle, H1-H2 spatial modes, or sectors.
     #[serde(default, skip_serializing_if = "SequenceMultiplex::is_default")]
     pub multiplex: SequenceMultiplex,
+    /// Spatial Hogel mode (`uniform` vs `adaptive` diff-region partitioning) for `HogelGrid` / `RadialStrips`.
+    #[serde(default, skip_serializing_if = "HogelMode::is_default")]
+    pub hogel_mode: HogelMode,
     /// Spatial strip width or hogel pitch in mm for `RadialStrips` / `HogelGrid` (default 0.6 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strip_width_mm: Option<f64>,

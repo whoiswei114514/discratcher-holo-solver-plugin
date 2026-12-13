@@ -378,7 +378,7 @@ mod tests {
     fn image(path: &str) -> SceneImage {
         SceneImage {
             id: "i".into(), name: "p".into(), width: 64, height: 64, colour: false, exposure: None, text: None, frames: vec![], tilt_deg: 0.0,
-            multiplex: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+            multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
             colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
             layer: Layer { path: path.into(), size: 0.8, ..Layer::plain() },
         }

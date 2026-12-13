@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "license": "GPL-3.0-or-later",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -113,6 +113,32 @@
               "labelZh": "圆盘扇区旋转动画",
               "help": "Assigns each frame to an angular wedge around the disc for continuous spin playback without tilt crosstalk.",
               "helpZh": "将各帧分配到圆盘不同方位角扇区，随光盘匀速旋转连续播放，无倾转串扰。"
+            }
+          ]
+        },
+        {
+          "type": "segmented",
+          "field": "hogelMode",
+          "label": "Hogel mode",
+          "labelZh": "Hogel 分区模式",
+          "help": "Uniform partitions every cell on the disc; Adaptive keeps static regions on smooth joint solving and only partitions regions with real frame differences.",
+          "helpZh": "全局均匀会在整个圆盘上做空间分区；差异区自适应在静态或近似区域复用全帧联合求解（消除颗粒感、保留清晰度），仅在帧间存在实质差异且具备光学分离能力的区域启用 Hogel 分区。",
+          "default": "uniform",
+          "visibleWhen": { "field": "multiplex", "in": ["hogelGrid", "radialStrips"] },
+          "options": [
+            {
+              "value": "uniform",
+              "label": "Uniform (Full disc)",
+              "labelZh": "全局均匀（全盘分区）",
+              "help": "Uniformly partitions the entire disc into H1-H2 hogels or radial strips (original behavior).",
+              "helpZh": "在整个圆盘的所有区域均匀划分 H1-H2 方块或同心圆环条带（原版行为）。"
+            },
+            {
+              "value": "adaptive",
+              "label": "Adaptive (Diff regions only)",
+              "labelZh": "差异区自适应（静态区复用）",
+              "help": "Reuses smooth full-frame joint solving on static/near-static areas and enables spatial Hogel partitioning only on optically separable diff regions with boundary feathering.",
+              "helpZh": "静态或近似区域复用全帧联合求解以消除颗粒感与清晰度损失，仅在帧间存在实质差异且物理可分的区域启用 Hogel 分区并平滑羽化边界。"
             }
           ]
         },
