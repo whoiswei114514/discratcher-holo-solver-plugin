@@ -498,7 +498,7 @@ mod tests {
         let (adv_val, _) =
             dispatch_rpc(&mut cache, "advise", json!({ "preset": preset_val, "goal": "animation" }))
                 .unwrap();
-        assert!(adv_val["usableRadiusMm"].is_number() || adv_val["effectiveRadialMm"].is_number());
+        assert!(adv_val["disc"].is_object() && adv_val["recommended"].is_object());
     }
 
     #[test]
