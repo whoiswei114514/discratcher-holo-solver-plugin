@@ -1,12 +1,14 @@
 {
-  "schemaVersion": 1,
-  "id": "holo-solver",
+  "apiVersion": 1,
+  "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
+  "nameZh": "全息光学求解引擎",
   "version": "1.0.0",
-  "description": "H1-H2 hogel solver, concentric radial strips & sector multiplexing, enhanced multi-angle spectral colour solver, spin dead-zone fill, colored 3D mesh loader, phone-flash lighting presets, optical advisor, and preview renderer.",
+  "license": "GPL-3.0-or-later",
   "author": "whoiswei114514",
-  "homepage": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
-  "categories": ["solver", "optics", "holography"],
+  "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
+  "description": "H1-H2 hogel solver, concentric radial strips & sector multiplexing, enhanced multi-angle spectral colour solver, spin dead-zone fill, colored 3D mesh loader, phone-flash lighting presets, optical advisor, and preview renderer.",
+  "descriptionZh": "支持 H1-H2 方块阵列、同心圆环、扇区复用、增强多角度光谱彩色求解、旋转盲区谐波补全、彩色 3D 网格加载、手机闪光灯照明预设与光学顾问/无头预览。",
   "platforms": ["windows", "macos", "linux"],
   "capabilities": [
     "holoSolver",
@@ -18,28 +20,31 @@
   ],
   "actions": {
     "status": {
-      "command": ["${pluginDir}/discratcher-holo-solver${exeExt}", "status"],
-      "timeoutMs": 5000
+      "windows": ["${pluginDir}/discratcher-holo-solver.exe", "status"],
+      "unix": ["${pluginDir}/discratcher-holo-solver", "status"]
     },
     "custom": [
       {
         "id": "prewarm-codebook",
         "label": "Prewarm Optical Codebook",
-        "description": "Verify the solver worker process starts and responds cleanly.",
-        "command": ["${pluginDir}/discratcher-holo-solver${exeExt}", "status"],
-        "timeoutMs": 5000
+        "labelZh": "预热光学码本",
+        "command": {
+          "windows": ["${pluginDir}/discratcher-holo-solver.exe", "status"],
+          "unix": ["${pluginDir}/discratcher-holo-solver", "status"]
+        }
       }
     ]
   },
   "holoSolver": {
     "priority": 100,
-    "workerCommand": ["${pluginDir}/discratcher-holo-solver${exeExt}", "worker"],
-    "buildIsoCommand": [
-      "${pluginDir}/discratcher-holo-solver${exeExt}",
-      "build-iso",
-      "--request",
-      "${requestPath}"
-    ],
+    "workerCommand": {
+      "windows": ["${pluginDir}/discratcher-holo-solver.exe", "worker"],
+      "unix": ["${pluginDir}/discratcher-holo-solver", "worker"]
+    },
+    "buildIsoCommand": {
+      "windows": ["${pluginDir}/discratcher-holo-solver.exe", "build-iso", "--request", "${requestPath}"],
+      "unix": ["${pluginDir}/discratcher-holo-solver", "build-iso", "--request", "${requestPath}"]
+    },
     "supports": [
       "solveWeights",
       "responseTables",

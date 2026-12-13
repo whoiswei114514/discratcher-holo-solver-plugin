@@ -429,7 +429,11 @@ fn run_build_iso(args: &[String]) -> Result<(), String> {
 
 fn status_json() -> Value {
     json!({
+        "ok": true,
         "ready": true,
+        "addonInstalled": true,
+        "detail": "Holo Solver Optical Engine ready (H1-H2 hogels, radial strips, sectors, enhanced colour, dead-zone fill, advisor, preview, colored 3D mesh)",
+        "detailZh": "全息光学求解引擎已就绪（H1-H2 方块阵列、同心圆环、扇区分帧、增强彩色求解、盲区填充、光学顾问与彩色网格）",
         "summary": "Holo Solver Optical Engine (H1-H2 hogels, radial strips, sectors, enhanced colour, dead-zone fill, advisor, preview, colored 3D mesh)",
         "version": env!("CARGO_PKG_VERSION"),
         "features": [
