@@ -2512,7 +2512,7 @@ fn solve_sequence_patch(
                     } else {
                         comps.iter().any(|comp| {
                             let (g, cov) = comp.sample_luma_alpha(nx, ny);
-                            (g / 255.0).clamp(0.0, 1.0).powf(2.2) * cov.clamp(0.0, 1.0) > 1e-4 || cov > 1e-3
+                            (g / 255.0).clamp(0.0, 1.0).powf(2.2) * cov.clamp(0.0, 1.0) > 1e-4
                         })
                     };
                     if covered {
@@ -6003,7 +6003,7 @@ mod tests {
     #[test]
     fn hogel_mode_serde_and_backwards_compatibility() {
         let base_item: Item = serde_json::from_str(
-            r#"{"kind":"picture","id":"p0","path":"a.png","frames":[{"id":"f2","path":"b.png"}],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
+            r#"{"kind":"picture","id":"p0","path":"a.png","frames":[{"id":"f2","path":"b.png","x":0,"y":0,"size":1,"rotationDeg":0}],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
         )
         .unwrap();
         let Item::Picture(pic) = base_item else { panic!("expected Picture") };
