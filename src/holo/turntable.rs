@@ -5991,6 +5991,279 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn hogel_mode_serde_and_backwards_compatibility() {
+        let base_item: Item = serde_json::from_str(
+            r#"{"kind":"picture","id":"p0","path":"a.png","frames":[{"id":"f2","path":"b.png"}],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
+        )
+        .unwrap();
+        let Item::Picture(pic) = base_item else { panic!("expected Picture") };
+        assert_eq!(pic.hogel_mode, model3d::HogelMode::Uniform);
+        let serialized = serde_json::to_string(&Item::Picture(pic.clone())).unwrap();
+        assert!(!serialized.contains("hogelMode"), "default Uniform must be skipped: {serialized}");
+
+        let adaptive_pic = SceneImage {
+            multiplex: model3d::SequenceMultiplex::HogelGrid,
+            hogel_mode: model3d::HogelMode::Adaptive,
+            ..pic
+        };
+        let encoded = serde_json::to_string(&Item::Picture(adaptive_pic.clone())).unwrap();
+        assert!(encoded.contains("\"hogelMode\":\"adaptive\""), "{encoded}");
+        let roundtrip: Item = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(roundtrip, Item::Picture(adaptive_pic));
+
+        let legacy_default: Item = serde_json::from_str(
+            r#"{"kind":"sequence","id":"s0","frames":["a.png","b.png"],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
+        )
+        .unwrap();
+        let Item::Picture(legacy_p0) = legacy_default else { panic!("expected Picture") };
+        assert_eq!(legacy_p0.hogel_mode, model3d::HogelMode::Uniform);
+
+        let legacy_adaptive: Item = serde_json::from_str(
+            r#"{"kind":"sequence","id":"s1","frames":["a.png","b.png"],"multiplex":"hogelGrid","hogelMode":"adaptive","x":0,"y":0,"size":1,"rotationDeg":0}"#,
+        )
+        .unwrap();
+        let Item::Picture(legacy_p1) = legacy_adaptive else { panic!("expected Picture") };
+        assert_eq!(legacy_p1.multiplex, model3d::SequenceMultiplex::HogelGrid);
+        assert_eq!(legacy_p1.hogel_mode, model3d::HogelMode::Adaptive);
+    }
+
+    #[test]
+    fn cluster_frames_two_states_handles_asymmetric_single_frame_changes() {
+        let gts2 = [0.45, 0.25];
+        assert_eq!(
+            cluster_frames_two_states(&[[0.8, 0.0, 0.0], [0.1, 0.0, 0.0]], &gts2),
+            (vec![0], vec![1])
+        );
+
+        let gts3 = [0.50, 0.35, 0.22];
+        assert_eq!(
+            cluster_frames_two_states(&[[0.85, 0.02, 0.01], [0.85, 0.02, 0.01], [0.15, -0.02, 0.0]], &gts3),
+            (vec![0, 1], vec![2])
+        );
+
+        let gts4 = [0.55, 0.42, 0.30, 0.20];
+        let a = [0.82, 0.03, 0.02];
+        let b = [0.12, -0.01, -0.02];
+        assert_eq!(cluster_frames_two_states(&[a, a, a, b], &gts4), (vec![0, 1, 2], vec![3]));
+        assert_eq!(cluster_frames_two_states(&[b, a, a, a], &gts4), (vec![0], vec![1, 2, 3]));
+        assert_eq!(cluster_frames_two_states(&[a, a, b, b], &gts4), (vec![0, 1], vec![2, 3]));
+    }
+
+    #[test]
+    fn adaptive_hogel_static_sequence_matches_angle() {
+        let dir = std::env::temp_dir().join(format!("discratcher-adaptive-static-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let p = dir.join("static.png");
+        let img = image::RgbaImage::from_fn(24, 24, |x, y| {
+            if (6..18).contains(&x) && (6..18).contains(&y) {
+                image::Rgba([215, 165, 135, 255])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        img.save(&p).unwrap();
+        let path_str = p.to_string_lossy().into_owned();
+        let paths = vec![path_str.clone(), path_str.clone(), path_str.clone(), path_str.clone()];
+
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let opts = Options { grid: 64, ..Default::default() };
+        let side_lamp = [185.0, 0.0, 400.0];
+
+        for colour in [true, false] {
+            let base = make_anim_image(
+                "static-seq", "Static", &paths, 24, 24, 8.0, colour, Some(1.0),
+                model3d::SequenceMultiplex::Angle, Some(0.5), Some(0.25), false, Default::default(),
+                crate::artwork::Layer {
+                    path: path_str.clone(),
+                    x: 0.0,
+                    y: -41.0 / across,
+                    size: 28.0 / across,
+                    ..crate::artwork::Layer::plain()
+                },
+            );
+            let adaptive = SceneImage {
+                multiplex: model3d::SequenceMultiplex::HogelGrid,
+                hogel_mode: model3d::HogelMode::Adaptive,
+                ..base.clone()
+            };
+            let sc_angle = Scene {
+                lamp_mm: Some(side_lamp),
+                ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(base)])])
+            };
+            let sc_adapt = Scene {
+                lamp_mm: Some(side_lamp),
+                ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(adaptive)])])
+            };
+            let sol_angle = solve(&sc_angle, &opts, cb, resp, &preset).unwrap();
+            let sol_adapt = solve(&sc_adapt, &opts, cb, resp, &preset).unwrap();
+            assert_eq!(
+                sol_adapt.solved.weights, sol_angle.solved.weights,
+                "colour={colour}: identical 4-frame static sequence under Adaptive Hogel must match Angle exactly"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adaptive_hogel_static_bg_plus_local_diff_matrix() {
+        let dir = std::env::temp_dir().join(format!("discratcher-adaptive-matrix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let make_frame = |name: &str, diff_bright: bool| -> String {
+            let p = dir.join(name);
+            let img = image::RgbaImage::from_fn(32, 32, |x, y| {
+                if !(4..28).contains(&x) || !(4..28).contains(&y) {
+                    image::Rgba([0, 0, 0, 255])
+                } else if (18..26).contains(&x) && (10..22).contains(&y) {
+                    if diff_bright {
+                        image::Rgba([245, 245, 245, 255])
+                    } else {
+                        image::Rgba([15, 15, 20, 255])
+                    }
+                } else {
+                    image::Rgba([210, 160, 130, 255])
+                }
+            });
+            img.save(&p).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let p_bright = make_frame("bright.png", true);
+        let p_dark = make_frame("dark.png", false);
+
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let opts = Options { grid: 64, ..Default::default() };
+        let side_lamp = [185.0, 0.0, 400.0];
+
+        for &m in &[2usize, 3, 4] {
+            let paths: Vec<String> = match m {
+                2 => vec![p_bright.clone(), p_dark.clone()],
+                3 => vec![p_bright.clone(), p_bright.clone(), p_dark.clone()],
+                _ => vec![p_bright.clone(), p_bright.clone(), p_bright.clone(), p_dark.clone()],
+            };
+            for &colour in &[true, false] {
+                for &spin in &[false, true] {
+                    let seq = SceneImage {
+                        hogel_mode: model3d::HogelMode::Adaptive,
+                        ..make_anim_image(
+                            "mat", "Matrix", &paths, 32, 32, 8.0, colour, Some(1.0),
+                            model3d::SequenceMultiplex::HogelGrid, Some(0.5), Some(0.25), spin, Default::default(),
+                            crate::artwork::Layer {
+                                path: paths[0].clone(),
+                                x: 0.0,
+                                y: -41.0 / across,
+                                size: 28.0 / across,
+                                ..crate::artwork::Layer::plain()
+                            },
+                        )
+                    };
+                    let sc = Scene {
+                        lamp_mm: Some(side_lamp),
+                        ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(seq)])])
+                    };
+                    let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
+                    for (ci, cell) in sol.solved.weights.chunks_exact(resp.options).enumerate() {
+                        let sum: f32 = cell.iter().sum();
+                        assert!(
+                            cell.iter().all(|v| v.is_finite() && *v >= -1e-6) && (sum - 1.0).abs() < 1e-4,
+                            "m={m} colour={colour} spin={spin} cell={ci}: invalid simplex weights sum={sum}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Verify colour=true, spin=false, m=4: static interior matches Angle; diff patch activates Hogel.
+        let paths4 = vec![p_bright.clone(), p_bright.clone(), p_bright, p_dark];
+        let layer4 = crate::artwork::Layer {
+            path: paths4[0].clone(),
+            x: 0.0,
+            y: -41.0 / across,
+            size: 28.0 / across,
+            ..crate::artwork::Layer::plain()
+        };
+        let angle_seq = make_anim_image(
+            "cmp", "Cmp", &paths4, 32, 32, 8.0, true, Some(1.0),
+            model3d::SequenceMultiplex::Angle, Some(0.5), Some(0.25), false, Default::default(), layer4.clone(),
+        );
+        let hogel_adapt_seq = SceneImage {
+            multiplex: model3d::SequenceMultiplex::HogelGrid,
+            hogel_mode: model3d::HogelMode::Adaptive,
+            ..angle_seq.clone()
+        };
+        let radial_adapt_seq = SceneImage {
+            multiplex: model3d::SequenceMultiplex::RadialStrips,
+            hogel_mode: model3d::HogelMode::Adaptive,
+            ..angle_seq.clone()
+        };
+        let sc_angle = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(angle_seq)])]) };
+        let sc_hogel = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(hogel_adapt_seq)])]) };
+        let sc_radial = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(radial_adapt_seq)])]) };
+
+        let sol_angle = solve(&sc_angle, &opts, cb, resp, &preset).unwrap();
+        let sol_hogel = solve(&sc_hogel, &opts, cb, resp, &preset).unwrap();
+        let sol_radial = solve(&sc_radial, &opts, cb, resp, &preset).unwrap();
+        assert_eq!(sol_radial.solved.weights.len(), 64 * 64 * resp.options);
+
+        // Deep inside the static warm region: x = -7 mm (col ~8 in 32x32), y = -41 mm (row ~16).
+        let w_a_static = sol_angle.solved.cell(-7.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        let w_h_static = sol_hogel.solved.cell(-7.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        let max_static_diff = w_a_static
+            .iter()
+            .zip(w_h_static.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_static_diff < 1e-5,
+            "deep static region must match Angle solve: max_diff={max_static_diff}"
+        );
+
+        // Deep inside the diff patch: x = +5.25 mm (col ~22 in 32x32), y = -41 mm.
+        let w_a_diff = sol_angle.solved.cell(5.25 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        let w_h_diff = sol_hogel.solved.cell(5.25 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        let max_diff_delta = w_a_diff
+            .iter()
+            .zip(w_h_diff.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff_delta > 0.02,
+            "local diff region should switch away from Angle weights: max_diff={max_diff_delta}"
+        );
+
+        let (e0, l0) = transform_pose(&opts, side_lamp, 8.0, 0.0, 0.0);
+        let (e1, l1) = transform_pose(&opts, side_lamp, 8.0, 1.0, 0.0);
+        let r0 = super::super::lightfield::render_float(&sol_hogel.solved, resp, &preset, e0, l0, 64, false);
+        let r1 = super::super::lightfield::render_float(&sol_hogel.solved, resp, &preset, e1, l1, 64, false);
+        let gx = ((5.25 / across + 0.5) * 64.0).floor() as usize;
+        let gy = ((-41.0 / across + 0.5) * 64.0).floor() as usize;
+        let mut lum0 = 0.0f64;
+        let mut lum1 = 0.0f64;
+        for dy in -1isize..=1 {
+            for dx in -1isize..=1 {
+                let idx = (gy as isize + dy) as usize * 64 + (gx as isize + dx) as usize;
+                lum0 += super::super::lightfield::luma(r0[idx]) as f64;
+                lum1 += super::super::lightfield::luma(r1[idx]) as f64;
+            }
+        }
+        assert!(
+            lum0 > lum1 * 1.4,
+            "Adaptive Hogel local diff patch should clearly separate t=0 vs t=1: lum0={lum0:.3}, lum1={lum1:.3}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -7107,281 +7380,6 @@ mod frames_study {
                 }
             }
         }
-    }
-
-    #[test]
-    fn hogel_mode_serde_and_backwards_compatibility() {
-        let base_item: Item = serde_json::from_str(
-            r#"{"kind":"picture","id":"p0","path":"a.png","frames":[{"id":"f2","path":"b.png"}],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
-        )
-        .unwrap();
-        let Item::Picture(pic) = base_item else { panic!("expected Picture") };
-        assert_eq!(pic.hogel_mode, model3d::HogelMode::Uniform);
-        let serialized = serde_json::to_string(&Item::Picture(pic.clone())).unwrap();
-        assert!(!serialized.contains("hogelMode"), "default Uniform must be skipped: {serialized}");
-
-        let adaptive_pic = SceneImage {
-            multiplex: model3d::SequenceMultiplex::HogelGrid,
-            hogel_mode: model3d::HogelMode::Adaptive,
-            ..pic
-        };
-        let encoded = serde_json::to_string(&Item::Picture(adaptive_pic.clone())).unwrap();
-        assert!(encoded.contains("\"hogelMode\":\"adaptive\""), "{encoded}");
-        let roundtrip: Item = serde_json::from_str(&encoded).unwrap();
-        assert_eq!(roundtrip, Item::Picture(adaptive_pic));
-
-        let legacy_default: Item = serde_json::from_str(
-            r#"{"kind":"sequence","id":"s0","frames":["a.png","b.png"],"x":0,"y":0,"size":1,"rotationDeg":0}"#,
-        )
-        .unwrap();
-        let Item::Picture(legacy_p0) = legacy_default else { panic!("expected Picture") };
-        assert_eq!(legacy_p0.hogel_mode, model3d::HogelMode::Uniform);
-
-        let legacy_adaptive: Item = serde_json::from_str(
-            r#"{"kind":"sequence","id":"s1","frames":["a.png","b.png"],"multiplex":"hogelGrid","hogelMode":"adaptive","x":0,"y":0,"size":1,"rotationDeg":0}"#,
-        )
-        .unwrap();
-        let Item::Picture(legacy_p1) = legacy_adaptive else { panic!("expected Picture") };
-        assert_eq!(legacy_p1.multiplex, model3d::SequenceMultiplex::HogelGrid);
-        assert_eq!(legacy_p1.hogel_mode, model3d::HogelMode::Adaptive);
-    }
-
-    #[test]
-    fn cluster_frames_two_states_handles_asymmetric_single_frame_changes() {
-        let gts2 = [0.45, 0.25];
-        assert_eq!(
-            cluster_frames_two_states(&[[0.8, 0.0, 0.0], [0.1, 0.0, 0.0]], &gts2),
-            (vec![0], vec![1])
-        );
-
-        let gts3 = [0.50, 0.35, 0.22];
-        assert_eq!(
-            cluster_frames_two_states(&[[0.85, 0.02, 0.01], [0.85, 0.02, 0.01], [0.15, -0.02, 0.0]], &gts3),
-            (vec![0, 1], vec![2])
-        );
-
-        let gts4 = [0.55, 0.42, 0.30, 0.20];
-        let a = [0.82, 0.03, 0.02];
-        let b = [0.12, -0.01, -0.02];
-        assert_eq!(cluster_frames_two_states(&[a, a, a, b], &gts4), (vec![0, 1, 2], vec![3]));
-        assert_eq!(cluster_frames_two_states(&[b, a, a, a], &gts4), (vec![0], vec![1, 2, 3]));
-        assert_eq!(cluster_frames_two_states(&[a, a, b, b], &gts4), (vec![0, 1], vec![2, 3]));
-    }
-
-    #[test]
-    fn adaptive_hogel_static_sequence_matches_angle() {
-        let dir = std::env::temp_dir().join(format!("discratcher-adaptive-static-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let p = dir.join("static.png");
-        let img = image::RgbaImage::from_fn(24, 24, |x, y| {
-            if (6..18).contains(&x) && (6..18).contains(&y) {
-                image::Rgba([215, 165, 135, 255])
-            } else {
-                image::Rgba([0, 0, 0, 255])
-            }
-        });
-        img.save(&p).unwrap();
-        let path_str = p.to_string_lossy().into_owned();
-        let paths = vec![path_str.clone(), path_str.clone(), path_str.clone(), path_str.clone()];
-
-        let preset = reference_preset();
-        let across = 2.0 * preset.outer_radius_mm;
-        let shared = design::shared_codebook(0.1333);
-        let (cb, resp) = (&shared.0, &shared.1);
-        let opts = Options { grid: 64, ..Default::default() };
-        let side_lamp = [185.0, 0.0, 400.0];
-
-        for colour in [true, false] {
-            let base = make_anim_image(
-                "static-seq", "Static", &paths, 24, 24, 8.0, colour, Some(1.0),
-                model3d::SequenceMultiplex::Angle, Some(0.5), Some(0.25), false, Default::default(),
-                crate::artwork::Layer {
-                    path: path_str.clone(),
-                    x: 0.0,
-                    y: -41.0 / across,
-                    size: 28.0 / across,
-                    ..crate::artwork::Layer::plain()
-                },
-            );
-            let adaptive = SceneImage {
-                multiplex: model3d::SequenceMultiplex::HogelGrid,
-                hogel_mode: model3d::HogelMode::Adaptive,
-                ..base.clone()
-            };
-            let sc_angle = Scene {
-                lamp_mm: Some(side_lamp),
-                ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(base)])])
-            };
-            let sc_adapt = Scene {
-                lamp_mm: Some(side_lamp),
-                ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(adaptive)])])
-            };
-            let sol_angle = solve(&sc_angle, &opts, cb, resp, &preset).unwrap();
-            let sol_adapt = solve(&sc_adapt, &opts, cb, resp, &preset).unwrap();
-            assert_eq!(
-                sol_adapt.solved.weights, sol_angle.solved.weights,
-                "colour={colour}: identical 4-frame static sequence under Adaptive Hogel must match Angle exactly"
-            );
-        }
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn adaptive_hogel_static_bg_plus_local_diff_matrix() {
-        let dir = std::env::temp_dir().join(format!("discratcher-adaptive-matrix-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let make_frame = |name: &str, diff_bright: bool| -> String {
-            let p = dir.join(name);
-            let img = image::RgbaImage::from_fn(32, 32, |x, y| {
-                if !(4..28).contains(&x) || !(4..28).contains(&y) {
-                    image::Rgba([0, 0, 0, 255])
-                } else if (18..26).contains(&x) && (10..22).contains(&y) {
-                    if diff_bright {
-                        image::Rgba([245, 245, 245, 255])
-                    } else {
-                        image::Rgba([15, 15, 20, 255])
-                    }
-                } else {
-                    image::Rgba([210, 160, 130, 255])
-                }
-            });
-            img.save(&p).unwrap();
-            p.to_string_lossy().into_owned()
-        };
-        let p_bright = make_frame("bright.png", true);
-        let p_dark = make_frame("dark.png", false);
-
-        let preset = reference_preset();
-        let across = 2.0 * preset.outer_radius_mm;
-        let shared = design::shared_codebook(0.1333);
-        let (cb, resp) = (&shared.0, &shared.1);
-        let opts = Options { grid: 64, ..Default::default() };
-        let side_lamp = [185.0, 0.0, 400.0];
-
-        for &m in &[2usize, 3, 4] {
-            let paths: Vec<String> = match m {
-                2 => vec![p_bright.clone(), p_dark.clone()],
-                3 => vec![p_bright.clone(), p_bright.clone(), p_dark.clone()],
-                _ => vec![p_bright.clone(), p_bright.clone(), p_bright.clone(), p_dark.clone()],
-            };
-            for &colour in &[true, false] {
-                for &spin in &[false, true] {
-                    let seq = SceneImage {
-                        hogel_mode: model3d::HogelMode::Adaptive,
-                        ..make_anim_image(
-                            "mat", "Matrix", &paths, 32, 32, 8.0, colour, Some(1.0),
-                            model3d::SequenceMultiplex::HogelGrid, Some(0.5), Some(0.25), spin, Default::default(),
-                            crate::artwork::Layer {
-                                path: paths[0].clone(),
-                                x: 0.0,
-                                y: -41.0 / across,
-                                size: 28.0 / across,
-                                ..crate::artwork::Layer::plain()
-                            },
-                        )
-                    };
-                    let sc = Scene {
-                        lamp_mm: Some(side_lamp),
-                        ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(seq)])])
-                    };
-                    let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
-                    for (ci, cell) in sol.solved.weights.chunks_exact(resp.options).enumerate() {
-                        let sum: f32 = cell.iter().sum();
-                        assert!(
-                            cell.iter().all(|v| v.is_finite() && *v >= -1e-6) && (sum - 1.0).abs() < 1e-4,
-                            "m={m} colour={colour} spin={spin} cell={ci}: invalid simplex weights sum={sum}"
-                        );
-                    }
-                }
-            }
-        }
-
-        // Verify colour=true, spin=false, m=4: static interior matches Angle; diff patch activates Hogel.
-        let paths4 = vec![p_bright.clone(), p_bright.clone(), p_bright, p_dark];
-        let layer4 = crate::artwork::Layer {
-            path: paths4[0].clone(),
-            x: 0.0,
-            y: -41.0 / across,
-            size: 28.0 / across,
-            ..crate::artwork::Layer::plain()
-        };
-        let angle_seq = make_anim_image(
-            "cmp", "Cmp", &paths4, 32, 32, 8.0, true, Some(1.0),
-            model3d::SequenceMultiplex::Angle, Some(0.5), Some(0.25), false, Default::default(), layer4.clone(),
-        );
-        let hogel_adapt_seq = SceneImage {
-            multiplex: model3d::SequenceMultiplex::HogelGrid,
-            hogel_mode: model3d::HogelMode::Adaptive,
-            ..angle_seq.clone()
-        };
-        let radial_adapt_seq = SceneImage {
-            multiplex: model3d::SequenceMultiplex::RadialStrips,
-            hogel_mode: model3d::HogelMode::Adaptive,
-            ..angle_seq.clone()
-        };
-        let sc_angle = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(angle_seq)])]) };
-        let sc_hogel = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(hogel_adapt_seq)])]) };
-        let sc_radial = Scene { lamp_mm: Some(side_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(radial_adapt_seq)])]) };
-
-        let sol_angle = solve(&sc_angle, &opts, cb, resp, &preset).unwrap();
-        let sol_hogel = solve(&sc_hogel, &opts, cb, resp, &preset).unwrap();
-        let sol_radial = solve(&sc_radial, &opts, cb, resp, &preset).unwrap();
-        assert_eq!(sol_radial.solved.weights.len(), 64 * 64 * resp.options);
-
-        // Deep inside the static warm region: x = -7 mm (col ~8 in 32x32), y = -41 mm (row ~16).
-        let w_a_static = sol_angle.solved.cell(-7.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        let w_h_static = sol_hogel.solved.cell(-7.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        let max_static_diff = w_a_static
-            .iter()
-            .zip(w_h_static.iter())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0f32, f32::max);
-        assert!(
-            max_static_diff < 1e-5,
-            "deep static region must match Angle solve: max_diff={max_static_diff}"
-        );
-
-        // Deep inside the diff patch: x = +5.25 mm (col ~22 in 32x32), y = -41 mm.
-        let w_a_diff = sol_angle.solved.cell(5.25 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        let w_h_diff = sol_hogel.solved.cell(5.25 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        let max_diff_delta = w_a_diff
-            .iter()
-            .zip(w_h_diff.iter())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0f32, f32::max);
-        assert!(
-            max_diff_delta > 0.02,
-            "local diff region should switch away from Angle weights: max_diff={max_diff_delta}"
-        );
-
-        let (e0, l0) = transform_pose(&opts, side_lamp, 8.0, 0.0, 0.0);
-        let (e1, l1) = transform_pose(&opts, side_lamp, 8.0, 1.0, 0.0);
-        let r0 = design::render(&sol_hogel.solved, resp, &preset, &ViewSpec::lamp("", e0, l0), 64, 1.0);
-        let r1 = design::render(&sol_hogel.solved, resp, &preset, &ViewSpec::lamp("", e1, l1), 64, 1.0);
-        let gx = ((5.25 / across + 0.5) * 64.0).floor() as usize;
-        let gy = ((-41.0 / across + 0.5) * 64.0).floor() as usize;
-        let mut lum0 = 0.0f64;
-        let mut lum1 = 0.0f64;
-        for dy in -1isize..=1 {
-            for dx in -1isize..=1 {
-                let idx = (gy as isize + dy) as usize * 64 + (gx as isize + dx) as usize;
-                let p0 = r0[idx];
-                let p1 = r1[idx];
-                lum0 += (0.2126 * p0[0] as f64 + 0.7152 * p0[1] as f64 + 0.0722 * p0[2] as f64) / 255.0;
-                lum1 += (0.2126 * p1[0] as f64 + 0.7152 * p1[1] as f64 + 0.0722 * p1[2] as f64) / 255.0;
-            }
-        }
-        assert!(
-            lum0 > lum1 * 1.4,
-            "Adaptive Hogel local diff patch should clearly separate t=0 vs t=1: lum0={lum0:.3}, lum1={lum1:.3}"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
