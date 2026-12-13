@@ -2507,7 +2507,15 @@ fn solve_sequence_patch(
                     };
                     let [lx_mm, ly_mm, _] = turn([x, y, 0.0], -phi_rad);
                     let (nx, ny) = (lx_mm / across, ly_mm / across);
-                    if comps.iter().any(|comp| comp.sample_rgb_alpha(nx, ny).1 > 1e-3) {
+                    let covered = if seq.colour {
+                        comps.iter().any(|comp| comp.sample_rgb_alpha(nx, ny).1 > 1e-3)
+                    } else {
+                        comps.iter().any(|comp| {
+                            let (g, cov) = comp.sample_luma_alpha(nx, ny);
+                            (g / 255.0).clamp(0.0, 1.0).powf(2.2) * cov.clamp(0.0, 1.0) > 1e-4 || cov > 1e-3
+                        })
+                    };
+                    if covered {
                         seeds.push(AdaptiveSeed { cell: c as u32, x, y, group_idx, nx, ny });
                     }
                 }
