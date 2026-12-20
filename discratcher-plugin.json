@@ -4,7 +4,7 @@
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
   "version": "1.0.2",
-  "license": "GPL-3.0-or-later",
+  "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
   "description": "H1-H2 hogel solver, concentric radial strips & sector multiplexing, enhanced multi-angle spectral colour solver, spin dead-zone fill, colored 3D mesh loader, phone-flash lighting presets, optical advisor, and preview renderer.",
