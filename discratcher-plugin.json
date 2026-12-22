@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",

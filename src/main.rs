@@ -63,7 +63,12 @@ impl WorkerCache {
         options: &turntable::Options,
         preset: &DiscGeometryPreset,
     ) -> Result<turntable::Solution, String> {
-        let key = serde_json::to_string(&(scene, options, preset)).map_err(|e| e.to_string())?;
+        // A cache hit here bypasses the per-asset modification checks in the solver.
+        let modified: Vec<_> = scene
+            .paths()
+            .map(|path| std::fs::metadata(path).and_then(|m| m.modified()).ok())
+            .collect();
+        let key = serde_json::to_string(&(scene, options, preset, modified)).map_err(|e| e.to_string())?;
         if let Some((k, v)) = self.last.as_ref() {
             if *k == key {
                 return Ok(v.clone());
@@ -507,5 +512,51 @@ mod tests {
         assert!(dispatch_rpc(&mut cache, "nonexistentOp", json!({})).is_err());
         let (_, exit) = dispatch_rpc(&mut cache, "shutdown", json!({})).unwrap();
         assert!(exit);
+    }
+
+    #[test]
+    fn worker_cache_reloads_an_edited_model() {
+        use std::fs;
+        use std::io::Write;
+        use std::time::Duration;
+
+        let path = std::env::temp_dir().join(format!("discratcher-plugin-model-{}.obj", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let scene: model3d::Scene = serde_json::from_value(json!({
+            "version": 3,
+            "positions": [{
+                "id": "p",
+                "phiDeg": 0,
+                "items": [{
+                    "kind": "model",
+                    "id": "m",
+                    "name": "m",
+                    "path": path,
+                    "positionMm": [0, 40, 0],
+                    "rotationDeg": [0, 0, 0],
+                    "scaleMm": 20
+                }]
+            }]
+        }))
+        .unwrap();
+        let opts = turntable::Options { grid: 64, ..Default::default() };
+        let preset = preset::reference_preset();
+        let mut cache = WorkerCache::new();
+
+        let mut file = fs::File::create(&path).unwrap();
+        file.write_all(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        drop(file);
+        let first = cache.solve(&scene, &opts, &preset).unwrap().solved;
+
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\n").unwrap();
+        // Make the edit visible even on filesystems with coarse timestamps.
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(modified + Duration::from_secs(4)).unwrap();
+        drop(file);
+        let edited = cache.solve(&scene, &opts, &preset).unwrap().solved;
+
+        let _ = fs::remove_file(&path);
+        assert!(first.weights != edited.weights);
     }
 }

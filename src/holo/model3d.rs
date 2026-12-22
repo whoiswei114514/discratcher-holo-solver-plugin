@@ -1214,7 +1214,14 @@ pub struct Frame {
 pub struct DiscText {
     pub text: String,
     pub font: String,
+    /// The edge round the letters, as a share of their size.
     pub outline: f64,
+    /// The letters' colour in colour mode (`#rrggbb`); absent in files from before it was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The letters' outline colour in colour mode (`#rrggbb`); absent in files from before it was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "outlineColor")]
+    pub outline_color: Option<String>,
 }
 
 /// Optional viewing / lamp parameters when composing a 3D `Scene` into hologram target views.
