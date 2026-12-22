@@ -540,7 +540,7 @@ mod tests {
         }))
         .unwrap();
         let opts = turntable::Options { grid: 64, ..Default::default() };
-        let preset = preset::reference_preset();
+        let preset = discratcher_holo_solver::preset::reference_preset();
         let mut cache = WorkerCache::new();
 
         let mut file = fs::File::create(&path).unwrap();
