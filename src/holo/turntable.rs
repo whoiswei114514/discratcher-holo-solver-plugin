@@ -3176,6 +3176,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     let look = spin_look(lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
+                    let use_spin = pos.spin || image.spin;
                     let solver = image.colour_solver;
                     let dead_zone_fill = image.dead_zone_fill;
                     let orig_active_idx: Vec<usize> = if solver == model3d::PictureColourSolver::Original {
@@ -3194,7 +3195,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                         .map(|&(c, x, y, rgb)| {
                             let w = match solver {
                                 model3d::PictureColourSolver::Original => {
-                                    if pos.spin {
+                                    if use_spin {
                                         let sp = original_colour_poses(&opts, lamp, spin_angle(x, y, look));
                                         solve_colour_cell_original(x, y, rgb, exposure, &sp, &orig_active_idx, resp)
                                     } else {
@@ -3202,7 +3203,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                                     }
                                 }
                                 model3d::PictureColourSolver::Enhanced => {
-                                    if pos.spin {
+                                    if use_spin {
                                         let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
                                         solve_colour_cell_with_bg(x, y, rgb, exposure, &spin_poses, bg, resp)
                                     } else {
@@ -5996,6 +5997,162 @@ mod tests {
             rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
         }
         assert!(rgb[0] > rgb[1] && rgb[0] > rgb[2], "Picture SpinFill dead axis at spin_angle should be red: {rgb:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn colour_picture_item_spin_matches_position_spin_and_coexists_with_models() {
+        let dir = std::env::temp_dir().join(format!("discratcher-pic-item-spin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let red_path = dir.join("red.png");
+        image::RgbImage::from_pixel(24, 24, image::Rgb([255, 30, 30])).save(&red_path).unwrap();
+        let red_str = red_path.to_string_lossy().into_owned();
+
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let bg = design::background_entry(cb).unwrap();
+        let opts = Options { grid: 96, ..Default::default() };
+        let overhead_lamp = [0.0, 150.0, 400.0];
+        let look = spin_look(overhead_lamp);
+
+        let make_pic = |colour: bool, spin: bool, solver: model3d::PictureColourSolver, x: f64, y: f64, size: f64| SceneImage {
+            id: "pic".into(),
+            name: "Red".into(),
+            width: 24,
+            height: 24,
+            colour,
+            exposure: Some(1.0),
+            text: None,
+            frames: vec![],
+            tilt_deg: 0.0,
+            multiplex: Default::default(),
+            hogel_mode: Default::default(),
+            strip_width_mm: None,
+            suppression: None,
+            spin,
+            colour_solver: solver,
+            dead_zone_fill: model3d::DeadZoneFill::Background,
+            source_key: None,
+            layer: crate::artwork::Layer {
+                path: red_str.clone(),
+                x,
+                y,
+                size,
+                ..crate::artwork::Layer::plain()
+            },
+        };
+
+        let eval_at_spin = |sol: &Solution, x: f64, y: f64| -> [f64; 3] {
+            let (eye, lmp) = eye_and_lamp(&opts, overhead_lamp, 0.0, spin_angle(x, y, look));
+            let w = sol.solved.cell(x / across + 0.5, y / across + 0.5).unwrap();
+            let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lmp, camera_mm: eye, ..Default::default() }, x, y);
+            let plain = resp.options - 1;
+            let pl = resp.at(plain, gt, gr);
+            let mut rgb = [0.0f64; 3];
+            for j in 0..resp.options {
+                let c = resp.at(j, gt, gr);
+                for ch in 0..3 {
+                    rgb[ch] += w[j] as f64 * c[ch] as f64;
+                }
+            }
+            std::array::from_fn(|ch| (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64)
+        };
+
+        for solver in [model3d::PictureColourSolver::Enhanced, model3d::PictureColourSolver::Original] {
+            let sc_item = Scene {
+                lamp_mm: Some(overhead_lamp),
+                ..Scene::of(vec![
+                    Position { spin: false, ..pos("0", 0.0, 90.0) }
+                        .holding(vec![Item::Picture(make_pic(true, true, solver, 0.0, 0.0, 1.0))]),
+                ])
+            };
+            let sc_pos = Scene {
+                lamp_mm: Some(overhead_lamp),
+                ..Scene::of(vec![
+                    Position { spin: true, ..pos("0", 0.0, 90.0) }
+                        .holding(vec![Item::Picture(make_pic(true, false, solver, 0.0, 0.0, 1.0))]),
+                ])
+            };
+            let sol_item = solve(&sc_item, &opts, cb, resp, &preset).unwrap();
+            let sol_pos = solve(&sc_pos, &opts, cb, resp, &preset).unwrap();
+            let max_diff = sol_item
+                .solved
+                .weights
+                .iter()
+                .zip(sol_pos.solved.weights.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(
+                max_diff < 1e-6,
+                "solver={solver:?}: item.spin differed from position.spin by {max_diff}"
+            );
+            for (px, py) in [(41.0, 0.0), (-41.0, 0.0), (0.0, -41.0), (0.0, 41.0)] {
+                let w = sol_item.solved.cell(px / across + 0.5, py / across + 0.5).unwrap();
+                assert!(w[bg] < 0.90, "solver={solver:?}: ({px}, {py}) collapsed to bg={bg}: {}", w[bg]);
+                let rgb = eval_at_spin(&sol_item, px, py);
+                assert!(
+                    rgb[0] > rgb[1] && rgb[0] > rgb[2],
+                    "solver={solver:?}: ({px}, {py}) spin_angle should be red: {rgb:?}"
+                );
+            }
+        }
+
+        // Coexistence: a non-spin position can hold both a spin-solved colour picture and a 3D model.
+        let star = SceneObject {
+            id: "star".into(),
+            path: model3d::BUILTIN_SAMPLE_PATH.into(),
+            name: "star".into(),
+            visible: true,
+            position_mm: [0.0, 41.0, 0.0],
+            rotation_deg: [0.0; 3],
+            scale_mm: [28.0; 3],
+            style: ink::Style::default(),
+            motion: model3d::Motion::default(),
+            mode: model3d::Mode::Real,
+            parallax: 2.0,
+            tilt_deg: 0.0,
+            colour: false,
+            source_key: None,
+        };
+        let sc_coexist = Scene {
+            lamp_mm: Some(overhead_lamp),
+            ..Scene::of(vec![
+                Position { spin: false, ..pos("0", 0.0, 90.0) }.holding(vec![
+                    Item::Picture(make_pic(true, true, model3d::PictureColourSolver::Enhanced, 0.35, 0.0, 0.25)),
+                    Item::Model(star),
+                ]),
+            ])
+        };
+        let sol_coexist = solve(&sc_coexist, &opts, cb, resp, &preset).unwrap();
+        let w_pic = sol_coexist.solved.cell(41.0 / across + 0.5, 0.5).unwrap();
+        assert!(w_pic[bg] < 0.90, "coexist picture at (41, 0) collapsed to bg={bg}: {}", w_pic[bg]);
+        let mut model_lit = false;
+        for dx in [-4.0f64, 0.0, 4.0] {
+            for dy in [-4.0f64, 0.0, 4.0] {
+                if let Some(w_mod) = sol_coexist.solved.cell(dx / across + 0.5, (41.0 + dy) / across + 0.5) {
+                    if w_mod[bg] < 0.95 {
+                        model_lit = true;
+                    }
+                }
+            }
+        }
+        assert!(model_lit, "3D model in non-spin position with spin picture should remain solved");
+
+        // Monochrome single picture with spin=true still carves flat without error.
+        let sc_mono = Scene {
+            lamp_mm: Some(overhead_lamp),
+            ..Scene::of(vec![
+                Position { spin: false, ..pos("0", 0.0, 90.0) }.holding(vec![
+                    Item::Picture(make_pic(false, true, model3d::PictureColourSolver::Enhanced, 0.0, 0.0, 1.0)),
+                ]),
+            ])
+        };
+        let sol_mono = solve(&sc_mono, &opts, cb, resp, &preset).unwrap();
+        assert!(sol_mono.flat.owner.iter().any(|&v| v != 0), "monochrome picture should populate flat.owner");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

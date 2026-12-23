@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -220,12 +220,22 @@
           ]
         },
         {
+          "type": "toggle",
+          "field": "spin",
+          "label": "Full-angle spin solve",
+          "labelZh": "全角度旋转求解",
+          "help": "Solve each colour cell at its brightest spin azimuth for full 360° coverage without dead zones, while keeping the viewing position compatible with 3D models.",
+          "helpZh": "按每个像素转到最亮方位时的角度求解彩色衍射，整圈 360° 铺满且无死区，同时不影响同观察组内的 3D 模型。",
+          "default": false,
+          "visibleWhen": { "field": "colour", "equals": true }
+        },
+        {
           "type": "segmented",
           "field": "deadZoneFill",
           "label": "Dead-zone handling",
           "labelZh": "死区处理",
-          "help": "How fixed-orientation cells inside the dead zone are handled: soft dark background or spin-angle fill.",
-          "helpZh": "固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
+          "help": "Fixed orientation only (ignored when full-angle spin solve is enabled). How cells inside the dead zone are handled: soft dark background or spin-angle fill.",
+          "helpZh": "仅固定方位时生效（开启全角度旋转求解后自动忽略）。固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
           "default": "background",
           "visibleWhen": { "field": "colour", "equals": true },
           "options": [
