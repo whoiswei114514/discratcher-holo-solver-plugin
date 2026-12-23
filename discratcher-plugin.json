@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -298,5 +298,80 @@
         }
       ]
     }
-  ]
+  ],
+  "mcp": {
+    "autoDeriveFromUiPanels": true,
+    "toolExtensions": {
+      "discratcher_set_params": {
+        "properties": {
+          "servoSafeDither": {
+            "type": "boolean",
+            "default": true,
+            "description": "Enable servo-safe duty dithering during ISO build [plugin: discratcher-holo-solver]."
+          },
+          "maxDarkDutyCycle": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.85,
+            "default": 0.65,
+            "description": "Max dark duty cycle (0.50..0.85) [plugin: discratcher-holo-solver]."
+          }
+        }
+      },
+      "discratcher_export_iso": {
+        "properties": {
+          "servoSafeDither": {
+            "type": "boolean",
+            "default": true,
+            "description": "Enable servo-safe duty dithering (default true) [plugin: discratcher-holo-solver]."
+          },
+          "maxDarkDutyCycle": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.85,
+            "default": 0.65,
+            "description": "Max dark duty cycle (default 0.65) [plugin: discratcher-holo-solver]."
+          }
+        }
+      },
+      "discratcher_optical_advisor": {
+        "descriptionAppend": "Active enhanced optical solver plugin: discratcher-holo-solver."
+      },
+      "discratcher_render_preview": {
+        "descriptionAppend": "Active enhanced preview renderer plugin: discratcher-holo-solver."
+      }
+    },
+    "parameters": {
+      "burnSafety": {
+        "servoSafeDither": { "type": "boolean", "default": true },
+        "maxDarkDutyCycle": { "type": "number", "range": [0.5, 0.85], "default": 0.65 }
+      }
+    },
+    "tools": [
+      {
+        "name": "holo_solver_prewarm_codebook",
+        "description": "Verify readiness and prewarm the optical codebook status of discratcher-holo-solver.",
+        "inputSchema": { "type": "object", "properties": {} },
+        "dispatch": { "kind": "pluginAction", "actionId": "prewarm-codebook", "timeoutSec": 60 }
+      }
+    ],
+    "resources": [
+      {
+        "uri": "discratcher://plugin/discratcher-holo-solver/capabilities",
+        "name": "Holo Solver Capabilities",
+        "description": "Supported optical solver modes, colour solvers, hogel modes, dead-zone handling, and RPC operations.",
+        "mimeType": "application/json",
+        "source": {
+          "kind": "inline",
+          "data": {
+            "solverModes": ["angle", "radialStrips", "hogelGrid", "sectors"],
+            "colourSolvers": ["enhanced", "original"],
+            "hogelModes": ["uniform", "adaptive"],
+            "deadZoneFill": ["background", "spinFill"],
+            "supports": ["solveWeights", "responseTables", "prepare", "buildIso", "loadMesh", "advisor", "renderPreview"]
+          }
+        }
+      }
+    ]
+  }
 }

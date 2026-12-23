@@ -34,6 +34,10 @@ whoiswei114514/discratcher-holo-solver-plugin
 - **Phone Flash & Rim Alignment Fiducial (`sceneLighting`)**: Declarative `uiPanels` adding `Phone Flash` / `Center Eye` quick presets, `eyeOffsetMm`, and the rim alignment `fiducial` marker.
 - **Optical Advisor, Headless Preview Renderer & ISO Builder**: Persistent NDJSON JSON-RPC `worker` (`solveWeights`, `responseTables`, `prepare`, `loadMesh`, `advisor`, `renderPreview`) plus cancellable `build-iso` subprocess and the `Prewarm Optical Codebook` action.
 
+## MCP Self-Declaration
+
+This plugin self-declares its `uiPanels` parameters, `servoSafeDither`/`maxDarkDutyCycle` extensions, `holo_solver_prewarm_codebook` tool, and `discratcher://plugin/discratcher-holo-solver/capabilities` resource inside `discratcher-plugin.json` per [Discratcher PLUGIN_SPEC](https://github.com/whoiswei114514/Discratcher/blob/main/docs/PLUGIN_SPEC.md#d-mcp-declarative-mcp-support--zero-merge-extension-contract).
+
 ## License
 
 `GPL-3.0-or-later` (same as Discratcher) — see [LICENSE](./LICENSE).

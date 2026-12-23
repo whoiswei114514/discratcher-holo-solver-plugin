@@ -34,6 +34,10 @@ whoiswei114514/discratcher-holo-solver-plugin
 - **手机闪光灯预设与外圈定位刻度（`sceneLighting`）**：通过声明式 `uiPanels` 向场景光照面板注入 `手机闪光灯（近距同侧）` / `居中视线` 预设、`eyeOffsetMm` 视线偏移及 `fiducial` 外圈光源方向刻度。
 - **光学物理顾问、无头预览渲染与 ISO 构建**：提供常驻 NDJSON JSON-RPC `worker`（`solveWeights`、`responseTables`、`prepare`、`loadMesh`、`advisor`、`renderPreview`）与可取消的 `build-iso` 子进程，以及 `预热光学码本（Prewarm Optical Codebook）` 自定义动作。
 
+## MCP 自声明
+
+本插件遵循 [Discratcher PLUGIN_SPEC](https://github.com/whoiswei114514/Discratcher/blob/main/docs/PLUGIN_SPEC.zh-CN.md)，在 `discratcher-plugin.json` 中自声明 `uiPanels` 参数、`servoSafeDither`/`maxDarkDutyCycle` 扩展、`holo_solver_prewarm_codebook` 工具与 `discratcher://plugin/discratcher-holo-solver/capabilities` 资源，供 `discratcher-mcp-plugin` 零合并自动发现。
+
 ## 开源许可
 
 采用 `GPL-3.0-or-later` 许可（与 Discratcher 主程序一致），详见 [LICENSE](./LICENSE)。
