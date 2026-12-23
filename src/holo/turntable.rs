@@ -6133,7 +6133,7 @@ mod tests {
         let mut model_lit = false;
         for dx in [-4.0f64, 0.0, 4.0] {
             for dy in [-4.0f64, 0.0, 4.0] {
-                if let Some(w_mod) = sol_coexist.solved.cell(dx / across + 0.5, (41.0 + dy) / across + 0.5) {
+                if let Some(w_mod) = sol_coexist.solved.cell(dx / across + 0.5, (-41.0 + dy) / across + 0.5) {
                     if w_mod[bg] < 0.95 {
                         model_lit = true;
                     }
