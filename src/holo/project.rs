@@ -563,7 +563,7 @@ mod tests {
 
     /// A model and the built-in star (which is never copied) at one position, a picture at another.
     fn scene(model_path: &str, picture_path: &str) -> Scene {
-        let pos = |id: &str| Position { id: id.into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] };
+        let pos = |id: &str| Position { id: id.into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, lamp_mm: None, distance_mm: None, items: vec![] };
         Scene::of(vec![
             pos("a").holding(vec![Item::Model(model(model_path, "o")), Item::Model(model(BUILTIN_SAMPLE_PATH, "s"))]),
             pos("b").holding(vec![Item::Picture(picture(picture_path, "i"))]),

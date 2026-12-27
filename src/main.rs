@@ -104,9 +104,11 @@ fn dispatch_rpc(cache: &mut WorkerCache, op: &str, params: Value) -> Result<(Val
         "shutdown" => Ok((Value::Null, true)),
         "prepare" => {
             let bit_nm = params
-                .get("channelBitLengthNm")
+                .get("preset")
+                .and_then(|p| p.get("channelBitLengthNm"))
                 .and_then(Value::as_f64)
-                .ok_or("missing channelBitLengthNm")?;
+                .or_else(|| params.get("channelBitLengthNm").and_then(Value::as_f64))
+                .ok_or("missing preset.channelBitLengthNm or channelBitLengthNm")?;
             let bit_um = bit_nm * 1e-3;
             design::shared_codebook(bit_um);
             design::carve_looks(bit_um);

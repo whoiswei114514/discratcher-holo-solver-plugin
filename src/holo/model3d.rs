@@ -785,6 +785,12 @@ pub struct Position {
     /// the turn does not matter. Holds pictures and spin-enabled animations; its models are left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spin: bool,
+    /// The lamp it alone is looked at under, in scene space; the scene's when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lamp_mm: Option<[f64; 3]>,
+    /// How far the eye is from the disc for it alone, mm; the scene's when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_mm: Option<f64>,
     /// Its models and pictures, top first: where two want the same disc, the higher wins.
     #[serde(default)]
     pub items: Vec<Item>,
@@ -1046,7 +1052,7 @@ impl Scene {
 
     /// `models` at one position, not turned.
     pub(crate) fn with_models(models: Vec<SceneObject>) -> Self {
-        let at = Position { id: "0".into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] };
+        let at = Position { id: "0".into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, lamp_mm: None, distance_mm: None, items: vec![] };
         Scene::of(vec![at.holding(models.into_iter().map(Item::Model).collect())])
     }
 }

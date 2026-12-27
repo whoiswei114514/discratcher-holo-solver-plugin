@@ -662,7 +662,7 @@ pub(crate) fn positions(scene: &Scene) -> Vec<Position> {
     if !scene.positions.is_empty() {
         return scene.positions.clone();
     }
-    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] }]
+    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, lamp_mm: None, distance_mm: None, items: vec![] }]
 }
 
 /// The parameter that sets a model's sweep: its parallax boost, or its tilt.
@@ -2993,6 +2993,15 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
         ..opts.clone()
     };
     let lamp = scene.lamp_mm.unwrap_or(LAMP_MM);
+    // A position may be looked at under a lamp, and from a distance, of its own.
+    let lit = |pos: &Position| {
+        let distance_mm = [pos.distance_mm, scene.distance_mm]
+            .into_iter()
+            .flatten()
+            .find(|d| d.is_finite() && *d > 0.0)
+            .unwrap_or(opts.distance_mm);
+        (pos.lamp_mm.unwrap_or(lamp), Options { distance_mm, ..opts.clone() })
+    };
     let positions = positions(scene);
     let pos_crops: Vec<flat::PositionCrop> = positions
         .iter()
@@ -3019,9 +3028,10 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                 (SceneObject { id: String::new(), name: String::new(), source_key: None, ..(*o).clone() }, modified)
             })
             .collect();
-        let p_opts = position_options_for(pos, g.mode, g.colour, &opts);
-        let on = (pos.phi_deg, g.mode, g.shape, g.colour, &same, lamp, &p_opts, preset);
-        patches.push(kept_patch(&on, resp, || solve_position(pos, g.mode, g.shape, &g.objects, lamp, &p_opts, resp, preset, bg))?);
+        let (pos_lamp, pos_base_opts) = lit(pos);
+        let p_opts = position_options_for(pos, g.mode, g.colour, &pos_base_opts);
+        let on = (pos.phi_deg, g.mode, g.shape, g.colour, &same, pos_lamp, &p_opts, preset);
+        patches.push(kept_patch(&on, resp, || solve_position(pos, g.mode, g.shape, &g.objects, pos_lamp, &p_opts, resp, preset, bg))?);
     }
 
     let mut anim_patches = Vec::with_capacity(animations.len());
@@ -3045,11 +3055,12 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                 .collect(),
             ..img.clone()
         };
+        let (pos_lamp, pos_base_opts) = lit(pos);
         if !img.uses_advanced_animation() {
-            let p_opts = position_options_for(pos, model3d::Mode::Transform, false, &opts);
-            let poses = transform_poses(&p_opts, lamp, tilt_or_default(img.tilt_deg), pos.phi_deg.to_radians());
-            let on = ("animation", pos.phi_deg, &same_img, &frame_mtimes, lamp, &p_opts, preset);
-            anim_patches.push(kept_patch(&on, resp, || solve_animation(img, pos, lamp, &p_opts, resp, preset))?);
+            let p_opts = position_options_for(pos, model3d::Mode::Transform, false, &pos_base_opts);
+            let poses = transform_poses(&p_opts, pos_lamp, tilt_or_default(img.tilt_deg), pos.phi_deg.to_radians());
+            let on = ("animation", pos.phi_deg, &same_img, &frame_mtimes, pos_lamp, &p_opts, preset);
+            anim_patches.push(kept_patch(&on, resp, || solve_animation(img, pos, pos_lamp, &p_opts, resp, preset))?);
             anim_poses_list.push(poses);
         } else {
             let views = if img.multiplex == model3d::SequenceMultiplex::Angle
@@ -3069,14 +3080,14 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     chroma_weight: pos.neutral.unwrap_or(DEFAULT_COLOUR_CHROMA).max(0.0),
                     wide: 0.0,
                     exposure: img.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0),
-                    ..opts.clone()
+                    ..pos_base_opts.clone()
                 }
             } else {
                 Options {
                     chroma_weight: pos.neutral.unwrap_or(0.0).max(0.0),
                     wide: 0.0,
                     exposure: img.exposure.unwrap_or(TRANSFORM_EXPOSURE).max(0.0),
-                    ..opts.clone()
+                    ..pos_base_opts.clone()
                 }
             };
             let denom = (views - 1).max(1) as f64;
@@ -3084,15 +3095,15 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
             let poses: Vec<(V3, V3)> = if img.multiplex == model3d::SequenceMultiplex::Sectors {
                 let count = frame_count.max(12);
                 (0..count)
-                    .map(|k| eye_and_lamp(&seq_opts, lamp, 0.0, phi_rad + k as f64 * std::f64::consts::TAU / count as f64))
+                    .map(|k| eye_and_lamp(&seq_opts, pos_lamp, 0.0, phi_rad + k as f64 * std::f64::consts::TAU / count as f64))
                     .collect()
             } else {
                 (0..views)
-                    .map(|v| transform_pose(&seq_opts, lamp, tilt, v as f64 / denom, phi_rad))
+                    .map(|v| transform_pose(&seq_opts, pos_lamp, tilt, v as f64 / denom, phi_rad))
                     .collect()
             };
-            let on = ("sequence", pos.phi_deg, pos.spin, pos.neutral, &(same_img, frame_mtimes), lamp, &seq_opts, preset);
-            anim_patches.push(kept_patch(&on, resp, || solve_sequence_patch(pos, img, &poses, &seq_opts, lamp, tilt, bg, resp, preset))?);
+            let on = ("sequence", pos.phi_deg, pos.spin, pos.neutral, &(same_img, frame_mtimes), pos_lamp, &seq_opts, preset);
+            anim_patches.push(kept_patch(&on, resp, || solve_sequence_patch(pos, img, &poses, &seq_opts, pos_lamp, tilt, bg, resp, preset))?);
             anim_poses_list.push(poses);
         }
     }
@@ -3171,9 +3182,10 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                         }
                     }
                     let pos = &positions[pic.at];
-                    let fixed_poses_enh = colour_poses(&opts, lamp, pos.phi_deg.to_radians());
-                    let fixed_poses_orig = original_colour_poses(&opts, lamp, pos.phi_deg.to_radians());
-                    let look = spin_look(lamp);
+                    let (pos_lamp, pos_base_opts) = lit(pos);
+                    let fixed_poses_enh = colour_poses(&pos_base_opts, pos_lamp, pos.phi_deg.to_radians());
+                    let fixed_poses_orig = original_colour_poses(&pos_base_opts, pos_lamp, pos.phi_deg.to_radians());
+                    let look = spin_look(pos_lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
                     let use_spin = pos.spin || image.spin;
@@ -3186,7 +3198,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     } else {
                         Vec::new()
                     };
-                    let known = colour_cells(image, pos, lamp, &opts, fine, preset, k)?;
+                    let known = colour_cells(image, pos, pos_lamp, &pos_base_opts, fine, preset, k)?;
                     let mut held = known.lock().unwrap_or_else(|e| e.into_inner());
                     let missing: Vec<_> = cells.iter().filter(|c| !held.contains_key(&(fine_cell(c.0) as u32))).copied().collect();
                     drop(held);
@@ -3196,7 +3208,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                             let w = match solver {
                                 model3d::PictureColourSolver::Original => {
                                     if use_spin {
-                                        let sp = original_colour_poses(&opts, lamp, spin_angle(x, y, look));
+                                        let sp = original_colour_poses(&pos_base_opts, pos_lamp, spin_angle(x, y, look));
                                         solve_colour_cell_original(x, y, rgb, exposure, &sp, &orig_active_idx, resp)
                                     } else {
                                         solve_colour_cell_original(x, y, rgb, exposure, &fixed_poses_orig, &orig_active_idx, resp)
@@ -3204,7 +3216,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                                 }
                                 model3d::PictureColourSolver::Enhanced => {
                                     if use_spin {
-                                        let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
+                                        let spin_poses = colour_poses(&pos_base_opts, pos_lamp, spin_angle(x, y, look));
                                         solve_colour_cell_with_bg(x, y, rgb, exposure, &spin_poses, bg, resp)
                                     } else {
                                         let target_lin = [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])];
@@ -3214,7 +3226,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                                             .collect();
                                         let (fixed_w, beta) = solve_colour_cell_poses_with_beta(x, y, exposure, &pose_targets, true, None, resp);
                                         resolve_dead_zone(dead_zone_fill, bg, fixed_w, beta, || {
-                                            let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
+                                            let spin_poses = colour_poses(&pos_base_opts, pos_lamp, spin_angle(x, y, look));
                                             solve_colour_cell_with_bg(x, y, rgb, exposure, &spin_poses, bg, resp)
                                         })
                                     }
@@ -3246,6 +3258,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
     // Unlit cells inside the kept sectors of a position with animated models or sequences use the
     // darkest option over its top animation's sweep (0xA7 glows at high g_t); others keep 0xA7.
     for (at, pos) in positions.iter().enumerate() {
+        let (pos_lamp, pos_base_opts) = lit(pos);
         let best_group = groups.iter().filter(|g| g.at == at && g.mode == model3d::Mode::Transform).min_by_key(|g| g.rank);
         let best_seq = animations.iter().enumerate().filter(|(_, s)| s.at == at).min_by_key(|(_, s)| s.rank);
         let poses: Vec<(V3, V3)> = match (best_group, best_seq) {
@@ -3253,11 +3266,11 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                 if s.rank < g.rank {
                     anim_poses_list[si].clone()
                 } else {
-                    transform_poses(&position_options_for(pos, g.mode, g.colour, &opts), lamp, g.shape, pos.phi_deg.to_radians())
+                    transform_poses(&position_options_for(pos, g.mode, g.colour, &pos_base_opts), pos_lamp, g.shape, pos.phi_deg.to_radians())
                 }
             }
             (Some(g), None) => {
-                transform_poses(&position_options_for(pos, g.mode, g.colour, &opts), lamp, g.shape, pos.phi_deg.to_radians())
+                transform_poses(&position_options_for(pos, g.mode, g.colour, &pos_base_opts), pos_lamp, g.shape, pos.phi_deg.to_radians())
             }
             (None, Some((si, _))) => anim_poses_list[si].clone(),
             (None, None) => continue,
@@ -3373,7 +3386,7 @@ pub fn response_tables(resp: &Responses, carve: &[Vec<[f32; 3]>], pitch_um: f64)
     for v in [resp.options, resp.gt_bins, resp.gr_bins, GROOVE, carve.len()] {
         out.extend_from_slice(&(v as u32).to_le_bytes());
     }
-    for v in [design::G_MAX as f32, design::GROOVE_SOURCE as f32] {
+    for v in [design::G_MAX as f32, design::GROOVE_SOURCE as f32, PLAIN_LEAK as f32] {
         out.extend_from_slice(&v.to_le_bytes());
     }
     let mut put = |p: [f32; 3]| p.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
@@ -3598,7 +3611,7 @@ mod tests {
             name: String::new(),
             phi_deg,
             crops: vec![model3d::Crop::sector(crop_deg, model3d::CropSide::Both, 0.0)],
-            neutral: None, spin: false,
+            neutral: None, spin: false, lamp_mm: None, distance_mm: None,
             items: vec![],
         }
     }
@@ -6566,7 +6579,7 @@ mod frames_study {
             name: String::new(),
             phi_deg: 0.0,
             crops: vec![],
-            neutral: None, spin: false,
+            neutral: None, spin: false, lamp_mm: None, distance_mm: None,
             items: vec![],
         };
         let opts = Options { grid, ..Default::default() };
@@ -7545,6 +7558,37 @@ mod frames_study {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod v0315_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn response_tables_v0315_header_includes_leak_at_offset_28() {
+        let resp = Responses {
+            options: 2,
+            gt_bins: 2,
+            gr_bins: 3,
+            rgb: vec![vec![[0.1, 0.2, 0.3]; 6]; 2],
+        };
+        let carve = vec![vec![[0.4, 0.5, 0.6]; 6]];
+        let bytes = response_tables(&resp, &carve, 0.74);
+        let expected_texels = (2 + 1) * 2 * 3;
+        assert_eq!(bytes.len(), 32 + expected_texels * 12 + 512 * 12);
+        let leak = f32::from_le_bytes(bytes[28..32].try_into().unwrap());
+        assert!((leak - PLAIN_LEAK as f32).abs() < 1e-6, "leak={leak}");
+    }
+
+    #[test]
+    fn position_supports_optional_per_group_lamp_and_distance() {
+        let raw = r#"{"id":"p1","phiDeg":0.0,"lampMm":[10.0,20.0,300.0],"distanceMm":420.0,"items":[]}"#;
+        let p: Position = serde_json::from_str(raw).unwrap();
+        assert_eq!(p.lamp_mm, Some([10.0, 20.0, 300.0]));
+        assert_eq!(p.distance_mm, Some(420.0));
+        let back = serde_json::to_string(&p).unwrap();
+        assert!(back.contains("lampMm") && back.contains("distanceMm"));
     }
 }
 
