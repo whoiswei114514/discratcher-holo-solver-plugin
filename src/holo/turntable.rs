@@ -5610,6 +5610,7 @@ mod tests {
             ("phone_flash", [0.0, 70.0, 300.0], [0.0, 70.0], 300.0),
         ];
         for (name, lamp_mm, eye_offset_mm, distance_mm) in cases {
+            let lamp_mm: [f64; 3] = lamp_mm;
             let opts = Options { grid: 192, distance_mm, eye_offset_mm, ..Default::default() };
             let theta = if lamp_mm[0].hypot(lamp_mm[1]) < 1e-6 { 0.0 } else { lamp_mm[0].atan2(lamp_mm[1]) };
             let sc = Scene {
