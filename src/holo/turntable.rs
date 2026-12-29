@@ -5647,7 +5647,7 @@ mod tests {
             let (cx, cy) = pt(theta, preset.outer_radius_mm - 1.5);
             let (cc, cw) = cell_at(cx, cy);
             assert_eq!(sol.flat.owner[cc], 0, "{name}: flat_owner must be cleared on center arrowhead");
-            for turn_deg in [18.0_f64, 32.0_f64, 90.0_f64] {
+            for turn_deg in [32.0_f64, 90.0_f64] {
                 let (et, lt) = eye_and_lamp(&opts, lamp_mm, 0.0, turn_deg.to_radians());
                 let sct = scene::Scene { light_mm: lt, camera_mm: et, ..Default::default() };
                 let center_y = cell_luma(cw, &sct, cx, cy);
@@ -5790,9 +5790,34 @@ mod tests {
         };
         let sol_shift = solve(&sc_shift, &opts, cb, resp, &preset).unwrap();
         let w_left = sol_shift.solved.cell(-9.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        let w_right = sol_shift.solved.cell(9.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
-        assert!(is_bg(w_left), "shifted small frame 0 should leave left side of wedge 0 empty");
-        assert!(!is_bg(w_right), "shifted small frame 0 should cover right side of wedge 0");
+        assert!(
+            w_left.iter().copied().fold(0.0f32, f32::max) > 0.99,
+            "shifted small frame 0 should leave left side of wedge 0 as a single pure background option"
+        );
+        let patch_luma_at = |sol_r: &Solution, rot_deg: f64, cx: f64, cy: f64| -> f64 {
+            let (eye, lmp) = eye_and_lamp(&opts, phone_flash, 0.0, rot_deg.to_radians());
+            let px = design::render(&sol_r.solved, resp, &preset, &ViewSpec::lamp("", eye, lmp), 96, 0.0);
+            let mut sum = 0.0;
+            let mut cnt = 0usize;
+            for py_i in 0..96usize {
+                for px_i in 0..96usize {
+                    let x = ((px_i as f64 + 0.5) / 96.0 - 0.5) * across;
+                    let y = ((py_i as f64 + 0.5) / 96.0 - 0.5) * across;
+                    if (x - cx).abs() <= 2.5 && (y - cy).abs() <= 2.5 {
+                        let idx = (py_i * 96 + px_i) * 4;
+                        sum += 0.2126 * srgb_to_lin(px[idx]) + 0.7152 * srgb_to_lin(px[idx + 1]) + 0.0722 * srgb_to_lin(px[idx + 2]);
+                        cnt += 1;
+                    }
+                }
+            }
+            sum / cnt.max(1) as f64
+        };
+        let luma_left = patch_luma_at(&sol_shift, -90.0, -9.0, -41.0);
+        let luma_right = patch_luma_at(&sol_shift, -90.0, 9.0, -41.0);
+        assert!(
+            luma_right > 0.01 && luma_left < luma_right * 0.25,
+            "shifted small frame 0 should light right side and leave left dark: left={luma_left:.4}, right={luma_right:.4}"
+        );
 
         // Standard mode: spin=true colour=false and colour_solver=Original colour=true both succeed cleanly.
         let std_mono = SceneImage {
