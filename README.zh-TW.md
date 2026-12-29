@@ -31,7 +31,7 @@ whoiswei114514/discratcher-holo-solver-plugin
 - **增強多角度光譜彩色求解器**：支援全彩 3D 模型（`colour: true`）與增強型彩色圖片求解（`colourSolver: "enhanced"` 採用超低頻載波與 `±0.5°` 俯仰穩健保護，並保留 `"original"` 原版演算法切換）。
 - **全角度旋轉求解與死區處理**：可開啟 `spin` 進行 360° 無死區旋轉求解；關閉時可透過 `deadZoneFill` 於 `"background"`（柔和暗背景）與 `"spinFill"`（轉角補刻）之間切換。
 - **彩色 3D 網格載入器（`DMSH` v2）**：支援為 glTF / GLB / OBJ 模型載入頂點色與烘焙後的 UV 紋理圖集。
-- **手機閃光燈預設與外圈定位刻度（`sceneLighting`）**：透過宣告式 `uiPanels` 向場景光照面板注入 `手機閃光燈（近距同側）` / `居中視線` 預設、`eyeOffsetMm` 視線偏移與 `fiducial` 外圈光源方向刻度。
+- **手機閃光燈預設與外圈定位刻度（`sceneLighting` / `groupLighting`）**：透過宣告式 `uiPanels` 向光照面板注入 `手機閃光燈` / `居中視線` 預設、`eyeOffsetMm` 視線偏移與 `v1.0.7` 升級版 `fiducial` 外圈光源方向刻度（寬帶中心箭頭於任意旋轉角下可見，兩側亮角指引箭標於 `turn = 0°` 設計姿態下即清晰發亮）。同時支援 Discratcher `v0.3.15` 浮動面板的緊湊 `animationFrame` / `groupLighting` 可折疊槽位。
 - **光學物理顧問、無頭預覽算圖與 ISO 建置**：提供常駐 NDJSON JSON-RPC `worker`（`solveWeights`、`responseTables`、`prepare`、`loadMesh`、`advisor`、`renderPreview`）與可中途取消的 `build-iso` 子程序，並附帶 `預熱光學碼本（Prewarm Optical Codebook）` 自訂動作。
 
 ## MCP 自聲明

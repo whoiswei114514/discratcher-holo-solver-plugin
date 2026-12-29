@@ -3288,33 +3288,115 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
             }
         }
     }
-    // Optional outer-rim fiducial triangle pointing toward the design lamp azimuth (12h -> +lamp_xy)
-    // so viewers and cameras never inspect the disc 90° rotated into its dead diameter.
+    // Optional outer-rim fiducial pointing toward the design lamp azimuth (12h -> +lamp_xy)
+    // so viewers and cameras never inspect the disc 90° rotated into its dead diameter:
+    // - Center outward arrowhead (▲ at d_ang == 0°): broadband 4-band mix so it glows across all
+    //   rotated angles instead of dying above g_t >= 0.35 like single-carrier 0x83.
+    // - Symmetric flanking converging arrows (▶ at -22..-15°, ◀ at +15..+22°): sit just outside
+    //   the g_t = 0 dead diameter so they blaze brightly at the exact design pose (turn = 0°).
     if scene.fiducial {
-        let theta_lamp = if lamp[0].hypot(lamp[1]) < 1e-6 { 0.0 } else { lamp[0].atan2(lamp[1]) };
-        let fid_bright = cb.entries.iter().position(|e| e.bytes.first() == Some(&0x83)).unwrap_or(0);
-        let r_inner_fid = preset.outer_radius_mm - 2.6;
+        let (fid_lamp, fid_opts) = if positions.len() == 1 {
+            lit(&positions[0])
+        } else {
+            (lamp, opts.clone())
+        };
+        let theta_lamp = if fid_lamp[0].hypot(fid_lamp[1]) < 1e-6 { 0.0 } else { fid_lamp[0].atan2(fid_lamp[1]) };
+        let (fid_eye_disc, fid_lamp_disc) = eye_and_lamp(&fid_opts, fid_lamp, 0.0, 0.0);
+        let fid_sc = scene::Scene { light_mm: fid_lamp_disc, camera_mm: fid_eye_disc, ..Default::default() };
+        let plain = k - 1;
+        let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+        let leaked_luma = |j: usize, gt: f64, gr: f64| {
+            (1.0 - PLAIN_LEAK) * luma(resp.at(j, gt, gr)) + PLAIN_LEAK * luma(resp.at(plain, gt, gr))
+        };
+        let broadband_opts: Vec<usize> = [0.12_f64, 0.24, 0.38, 0.54]
+            .into_iter()
+            .map(|gt_band| {
+                (0..k)
+                    .filter(|&j| j != bg && j != plain)
+                    .max_by(|&a, &b| leaked_luma(a, gt_band, 0.25).total_cmp(&leaked_luma(b, gt_band, 0.25)))
+                    .unwrap_or(0)
+            })
+            .collect();
+        let write_broadband = |cell: &mut [f32], scale: f32| {
+            let share = scale / (broadband_opts.len() as f32);
+            for &j in &broadband_opts {
+                cell[j] += share;
+            }
+        };
+        let darkest_at = |x: f64, y: f64| -> usize {
+            let (gt, gr) = scene::g_at(&fid_sc, x, y);
+            if leaked_luma(bg, gt, gr) < 0.04 {
+                return bg;
+            }
+            (0..k)
+                .filter(|&j| j != plain)
+                .min_by(|&a, &b| leaked_luma(a, gt, gr).total_cmp(&leaked_luma(b, gt, gr)))
+                .unwrap_or(bg)
+        };
+        let brightest_at = |x: f64, y: f64| -> (usize, f64) {
+            let (gt, gr) = scene::g_at(&fid_sc, x, y);
+            (0..k)
+                .filter(|&j| j != bg && j != plain)
+                .map(|j| (j, leaked_luma(j, gt, gr)))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap_or((broadband_opts[0], 0.0))
+        };
+
+        let r_inner_fid = preset.outer_radius_mm - 2.9;
         let r_tip_fid = preset.outer_radius_mm - 0.5;
         let span_r = (r_tip_fid - r_inner_fid).max(0.5);
+        let r_mid = preset.outer_radius_mm - 1.7;
+        let h_r = 1.1;
+
         for c in 0..n * n {
             let (x, y) = at_mm(c);
             if !flat::on_ring(x, y, preset) {
                 continue;
             }
             let r = x.hypot(y);
-            if r < r_inner_fid || r > preset.outer_radius_mm - 0.1 {
+            if r < preset.outer_radius_mm - 3.3 || r > preset.outer_radius_mm - 0.1 {
                 continue;
             }
             let ang = x.atan2(-y);
             let d_ang = (ang - theta_lamp + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-            if d_ang.abs() <= 3.4f64.to_radians() {
-                let t_r = ((r - (r_inner_fid + 0.2)) / span_r).clamp(0.0, 1.0);
+            let a_deg = d_ang.abs().to_degrees();
+
+            if r >= preset.outer_radius_mm - 3.2 && a_deg <= 3.8 {
+                if !flat_owner.is_empty() {
+                    flat_owner[c] = 0;
+                }
                 let cell = &mut weights[c * k..(c + 1) * k];
                 cell.fill(0.0);
-                if d_ang.abs() <= (1.0 - t_r) * 2.1f64.to_radians() {
-                    cell[fid_bright] = 1.0;
+                let in_arrow = r >= r_inner_fid
+                    && r <= r_tip_fid
+                    && {
+                        let t_r = ((r - r_inner_fid) / span_r).clamp(0.0, 1.0);
+                        a_deg <= (1.0 - t_r) * 2.4
+                    };
+                if in_arrow {
+                    write_broadband(cell, 1.0);
                 } else {
-                    cell[bg] = 1.0;
+                    cell[darkest_at(x, y)] = 1.0;
+                }
+            } else if a_deg >= 13.5 && a_deg <= 23.5 {
+                if !flat_owner.is_empty() {
+                    flat_owner[c] = 0;
+                }
+                let cell = &mut weights[c * k..(c + 1) * k];
+                cell.fill(0.0);
+                let in_arrow = a_deg >= 15.0
+                    && a_deg <= 22.0
+                    && (r - r_mid).abs() <= ((a_deg - 15.0) / 7.0).clamp(0.0, 1.0) * h_r + 0.15;
+                if in_arrow {
+                    let (best_j, best_y) = brightest_at(x, y);
+                    if best_y >= 0.08 {
+                        cell[best_j] += 0.75;
+                        write_broadband(cell, 0.25);
+                    } else {
+                        write_broadband(cell, 1.0);
+                    }
+                } else {
+                    cell[darkest_at(x, y)] = 1.0;
                 }
             }
         }
@@ -5348,6 +5430,115 @@ mod tests {
         let w_on = sol_on.solved.cell(0.5, -r_mark / across + 0.5).unwrap();
         assert_eq!(w_off[bg], 1.0, "fiducial=false leaves outer rim as background");
         assert!(w_on[0] > 0.99 || w_on[bg] < 0.01, "fiducial=true must write rim indicator at 12h");
+    }
+
+    #[test]
+    fn fiducial_is_bright_at_design_pose_and_when_rotated() {
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let k = resp.options;
+        let plain = k - 1;
+        let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+        let cell_luma = |w: &[f32], sc: &scene::Scene, x: f64, y: f64| -> f64 {
+            let (gt, gr) = scene::g_at(sc, x, y);
+            let py = luma(resp.at(plain, gt, gr));
+            w.iter()
+                .enumerate()
+                .filter(|(_, &wj)| wj > 0.0)
+                .map(|(j, &wj)| wj as f64 * ((1.0 - PLAIN_LEAK) * luma(resp.at(j, gt, gr)) + PLAIN_LEAK * py))
+                .sum()
+        };
+
+        let dir = std::env::temp_dir().join(format!("discratcher_fiducial_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let white_path = dir.join("white.png");
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 255, 255, 255])).save(&white_path).unwrap();
+        let white_str = white_path.to_string_lossy().into_owned();
+        let full_mono = SceneImage {
+            id: "flat_white".into(),
+            name: "White".into(),
+            width: 32,
+            height: 32,
+            colour: false,
+            exposure: Some(1.0),
+            text: None,
+            frames: vec![],
+            tilt_deg: 0.0,
+            multiplex: Default::default(),
+            hogel_mode: Default::default(),
+            strip_width_mm: None,
+            suppression: None,
+            spin: false,
+            colour_solver: Default::default(),
+            dead_zone_fill: Default::default(),
+            source_key: None,
+            layer: crate::artwork::Layer {
+                path: white_str,
+                x: 0.0,
+                y: 0.0,
+                size: 1.5,
+                ..crate::artwork::Layer::plain()
+            },
+        };
+
+        let cases = [
+            ("user_live", [400.0, 0.0, 180.0], [-250.0, 0.0], 600.0),
+            ("phone_flash", [0.0, 70.0, 300.0], [0.0, 70.0], 300.0),
+        ];
+        for (name, lamp_mm, eye_offset_mm, distance_mm) in cases {
+            let opts = Options { grid: 192, distance_mm, eye_offset_mm, ..Default::default() };
+            let sc = Scene {
+                lamp_mm: Some(lamp_mm),
+                distance_mm: Some(distance_mm),
+                eye_offset_mm: Some(eye_offset_mm),
+                fiducial: true,
+                ..Scene::of(vec![pos("0", 0.0, 30.0).holding(vec![Item::Picture(full_mono.clone())])])
+            };
+            let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
+            let theta = if lamp_mm[0].hypot(lamp_mm[1]) < 1e-6 { 0.0 } else { lamp_mm[0].atan2(lamp_mm[1]) };
+            let pt = |ang_rad: f64, r: f64| -> (f64, f64) { (r * ang_rad.sin(), -r * ang_rad.cos()) };
+            let cell_at = |x: f64, y: f64| -> (usize, &[f32]) {
+                let u = (x / across + 0.5).clamp(0.0, 0.999999);
+                let v = (y / across + 0.5).clamp(0.0, 0.999999);
+                let ix = (u * sol.solved.grid as f64) as usize;
+                let iy = (v * sol.solved.grid as f64) as usize;
+                let c = iy * sol.solved.grid + ix;
+                (c, &sol.solved.weights[c * k..(c + 1) * k])
+            };
+
+            let (e0, l0) = eye_and_lamp(&opts, lamp_mm, 0.0, 0.0);
+            let sc0 = scene::Scene { light_mm: l0, camera_mm: e0, ..Default::default() };
+            let (fx, fy) = pt(theta + 19.0_f64.to_radians(), preset.outer_radius_mm - 1.7);
+            let (hx, hy) = pt(theta + 14.0_f64.to_radians(), preset.outer_radius_mm - 1.7);
+            let (fc, fw) = cell_at(fx, fy);
+            let (hc, hw) = cell_at(hx, hy);
+            let flank_y = cell_luma(fw, &sc0, fx, fy);
+            let halo_y = cell_luma(hw, &sc0, hx, hy);
+            assert!(
+                flank_y >= 0.35 && flank_y >= halo_y * 8.0,
+                "{name}: flanking pointer must blaze at design pose: flank_y={flank_y:.4}, halo_y={halo_y:.4}"
+            );
+            assert_eq!(sol.flat.owner[fc], 0, "{name}: flat_owner must be cleared on flanking pointer");
+            assert_eq!(sol.flat.owner[hc], 0, "{name}: flat_owner must be cleared on flanking halo");
+
+            let (cx, cy) = pt(theta, preset.outer_radius_mm - 1.5);
+            let (cc, cw) = cell_at(cx, cy);
+            assert_eq!(sol.flat.owner[cc], 0, "{name}: flat_owner must be cleared on center arrowhead");
+            for turn_deg in [32.0_f64, 90.0_f64] {
+                let (et, lt) = eye_and_lamp(&opts, lamp_mm, 0.0, turn_deg.to_radians());
+                let sct = scene::Scene { light_mm: lt, camera_mm: et, ..Default::default() };
+                let center_y = cell_luma(cw, &sct, cx, cy);
+                assert!(
+                    center_y >= 0.10,
+                    "{name}: center arrowhead must stay bright at turn={turn_deg}°: center_y={center_y:.4}"
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

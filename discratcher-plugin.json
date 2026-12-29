@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -76,6 +76,8 @@
     },
     {
       "slot": "animation",
+      "slots": ["animation", "animationFrame"],
+      "collapsibleInSlots": ["animationFrame"],
       "title": "Sequence Multiplexing & Spin",
       "titleZh": "序列复用与旋转求解",
       "controls": [
@@ -128,15 +130,15 @@
           "options": [
             {
               "value": "uniform",
-              "label": "Uniform (Full disc)",
-              "labelZh": "全局均匀（全盘分区）",
+              "label": "Uniform",
+              "labelZh": "全局均匀",
               "help": "Uniformly partitions the entire disc into H1-H2 hogels or radial strips (original behavior).",
               "helpZh": "在整个圆盘的所有区域均匀划分 H1-H2 方块或同心圆环条带（原版行为）。"
             },
             {
               "value": "adaptive",
-              "label": "Adaptive (Diff regions only)",
-              "labelZh": "差异区自适应（静态区复用）",
+              "label": "Adaptive",
+              "labelZh": "差异自适应",
               "help": "Reuses smooth full-frame joint solving on static/near-static areas and enables spatial Hogel partitioning only on optically separable diff regions with boundary feathering.",
               "helpZh": "静态或近似区域复用全帧联合求解以消除颗粒感与清晰度损失，仅在帧间存在实质差异且物理可分的区域启用 Hogel 分区并平滑羽化边界。"
             }
@@ -184,8 +186,8 @@
           "default": "background",
           "visibleWhen": { "field": "spin", "notEquals": true },
           "options": [
-            { "value": "background", "label": "Soft dark background", "labelZh": "柔和暗背景" },
-            { "value": "spinFill", "label": "Spin-angle fill", "labelZh": "转角补刻" }
+            { "value": "background", "label": "Dark bg", "labelZh": "柔和暗背景" },
+            { "value": "spinFill", "label": "Spin fill", "labelZh": "转角补刻" }
           ]
         }
       ]
@@ -205,15 +207,15 @@
           "options": [
             {
               "value": "enhanced",
-              "label": "Enhanced (anti-dead-zone)",
+              "label": "Enhanced",
               "labelZh": "增强（抗死区）",
               "help": "Uses ultra-low-frequency carriers, ±0.5° pitch robustness, and dead-zone handling for stable colour without pink dead zones.",
               "helpZh": "使用超低频载波、±0.5° 俯仰稳健保护与可配置死区处理，色彩更稳且可消除粉红死区。"
             },
             {
               "value": "original",
-              "label": "Original (Discratcher)",
-              "labelZh": "原版（Discratcher）",
+              "label": "Original",
+              "labelZh": "原版",
               "help": "Upstream Discratcher 5-view Oklab solver without ultra-low-frequency carriers or dead-zone darkening.",
               "helpZh": "上游 Discratcher 原版 5 视角 Oklab 求解器（不含超低频载波与死区暗化处理）。"
             }
@@ -239,14 +241,16 @@
           "default": "background",
           "visibleWhen": { "field": "colour", "equals": true },
           "options": [
-            { "value": "background", "label": "Soft dark background", "labelZh": "柔和暗背景" },
-            { "value": "spinFill", "label": "Spin-angle fill", "labelZh": "转角补刻" }
+            { "value": "background", "label": "Dark bg", "labelZh": "柔和暗背景" },
+            { "value": "spinFill", "label": "Spin fill", "labelZh": "转角补刻" }
           ]
         }
       ]
     },
     {
       "slot": "sceneLighting",
+      "slots": ["sceneLighting", "groupLighting"],
+      "collapsibleInSlots": ["groupLighting"],
       "title": "Flash & Eye Geometry",
       "titleZh": "闪光灯与视线几何",
       "controls": [
@@ -259,7 +263,7 @@
             {
               "id": "flash",
               "label": "Phone Flash",
-              "labelZh": "手机闪光灯（近距同侧）",
+              "labelZh": "手机闪光灯",
               "patch": {
                 "lampMm": [0, 70, 300],
                 "distanceMm": 300,
@@ -291,9 +295,9 @@
           "type": "toggle",
           "field": "fiducial",
           "label": "Rim alignment fiducial",
-          "labelZh": "外圈光源方向刻度（对准光源观测）",
-          "help": "Burn a tiny rim marker pointing toward the design lamp azimuth.",
-          "helpZh": "在光盘边缘刻录一个指向设计光源方位的微小定位标记。",
+          "labelZh": "外圈光源方向刻度",
+          "help": "Burn a rim marker pointing toward the design lamp azimuth (broadband center arrowhead plus flanking bright pointers).",
+          "helpZh": "在光盘边缘刻录指向设计光源方位的定位标记（含宽带中心箭头与两侧亮角指引箭标）。",
           "default": false
         }
       ]
