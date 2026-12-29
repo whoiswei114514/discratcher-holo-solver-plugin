@@ -24,7 +24,7 @@ whoiswei114514/discratcher-holo-solver-plugin
   - `angle`：在同一圆盘网格中联合求解倾斜多帧，支持异角抑暗强度（`suppression`）抑制邻帧串扰。
   - `radialStrips`：同心圆环条带分区，从空间域隔离各帧衍射像素。
   - `hogelGrid`：沿径向与切向划分亚毫米级 H1-H2 全息方块阵，支持自定义 `stripWidthMm`。
-  - `sectors`：扇形满铺圆盘分区（按各扇区外接框 `cover` 缩放并裁切，支持每帧连续位置/大小/旋转微调与 `sectorOffsetDeg` 分界线旋转偏移），并提供 `sectorMode`（`singleActive` 单区独亮 / `standard` 同普通求解）切换。
+  - `sectors`：扇形满铺圆盘分区（按各扇区外接框 `cover` 缩放并裁切，支持每帧连续位置/大小/旋转微调与 `sectorOffsetDeg` 分界线旋转偏移），提供 `sectorMode`（`singleActive` 单区独亮 / `standard` 同普通求解）切换，并通过声明式 `viewportEditors`（`sectorLayout2d`）在主程序中自动展开为俯视编辑模式（支持单张扇区边界内微操、联动全部与锁定 X 切向仅调 Y 径向）。
 - **差异区自适应 Hogel（`hogelMode`：`uniform` / `adaptive`）**：
   - 在「动画／序列」面板中提供独立切换开关（当 `multiplex` 为 `hogelGrid` 或 `radialStrips` 时显示）。
   - `uniform` 对全盘均匀执行空间分区；`adaptive` 在静态、近似静态区域及暗背景上复用平滑全帧联合求解（彻底消除静态区颗粒感与暗场过曝），仅在具备光学可分性的真实差异区域进行动态二态聚类与羽化边界分区。
