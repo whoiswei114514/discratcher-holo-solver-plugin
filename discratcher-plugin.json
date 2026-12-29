@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -371,13 +371,13 @@
   "viewportEditors": [
     {
       "id": "sector-layout",
-      "kind": "sectorLayout2d",
+      "entry": "ui/sector-editor.html",
       "title": "Sector Layout Editor (Top-Down)",
       "titleZh": "圆盘扇区俯视展开编辑",
       "target": "animation",
       "activeWhen": { "field": "multiplex", "equals": "sectors" },
-      "offsetField": "sectorOffsetDeg",
       "options": {
+        "offsetField": "sectorOffsetDeg",
         "allowLinkAll": true,
         "allowLockX": true,
         "clampToSector": true,

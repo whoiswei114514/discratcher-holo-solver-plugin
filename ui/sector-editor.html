@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sector Layout Editor</title>
+<style>
+  :root {
+    --oc-accent: #7c3aed;
+    --oc-bg-default: #ffffff;
+    --oc-bg-subtle: rgba(15, 23, 42, 0.06);
+    --oc-bg-glass: rgba(255, 255, 255, 0.82);
+    --oc-fg-default: #1f2328;
+    --oc-fg-muted: #656d76;
+    --oc-border-muted: rgba(31, 35, 40, 0.14);
+    --oc-glass-edge: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 8px 24px rgba(15, 23, 42, 0.12);
+    --oc-glass-blur: 16px;
+    --oc-radius-surface: 14px;
+    --oc-radius-sm: 8px;
+    --oc-radius-pill: 999px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: var(--oc-fg-default);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 48%, rgba(124, 58, 237, 0.045), transparent 64%);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas.clickable { cursor: move; }
+  canvas.dragging { cursor: grabbing; }
+  .top-badge {
+    position: absolute;
+    top: 56px;
+    left: 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--oc-radius-pill);
+    background: var(--oc-bg-glass);
+    box-shadow: var(--oc-glass-edge);
+    backdrop-filter: blur(var(--oc-glass-blur));
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--oc-fg-default);
+    pointer-events: none;
+  }
+  .toolbar-wrap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 0 12px;
+    pointer-events: none;
+    transition: right 160ms ease;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: var(--oc-radius-surface);
+    background: var(--oc-bg-glass);
+    box-shadow: var(--oc-glass-edge);
+    backdrop-filter: blur(var(--oc-glass-blur));
+    pointer-events: auto;
+    max-width: 100%;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--oc-radius-sm);
+    background: var(--oc-bg-subtle);
+    gap: 2px;
+  }
+  .seg button {
+    height: 24px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--oc-fg-muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button.on {
+    background: var(--oc-bg-default);
+    color: var(--oc-fg-default);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  }
+  .chip, .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--oc-radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    color: var(--oc-fg-default);
+    background: transparent;
+    border: 1px solid transparent;
+  }
+  .chip {
+    border-color: var(--oc-border-muted);
+  }
+  .chip.on {
+    border-color: var(--oc-accent);
+    background: rgba(124, 58, 237, 0.14);
+    color: var(--oc-accent);
+  }
+  .btn:hover {
+    background: var(--oc-bg-subtle);
+  }
+  .sep {
+    width: 1px;
+    height: 18px;
+    background: var(--oc-border-muted);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 14px;
+    padding: 2px 10px;
+    border-radius: var(--oc-radius-pill);
+    background: var(--oc-bg-glass);
+    box-shadow: var(--oc-glass-edge);
+    backdrop-filter: blur(var(--oc-glass-blur));
+    font-size: 11px;
+    color: var(--oc-fg-muted);
+    max-width: 100%;
+    text-align: center;
+  }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--oc-fg-default);
+  }
+  svg.ico {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+</style>
+</head>
+<body>
+<div class="root" id="root">
+  <canvas id="cv"></canvas>
+  <div class="top-badge">
+    <svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l4 4h-3v6h6V9l4 4l-4 4v-3h-6v6h3l-4 4l-4-4h3v-6H5v3l-4-4l4-4v3h6V6H8l4-4z"/></svg>
+    <span id="badgeText">圆盘扇区俯视展开编辑</span>
+  </div>
+  <div class="toolbar-wrap" id="toolbarWrap">
+    <div class="toolbar">
+      <div class="seg" id="modeSeg" role="radiogroup">
+        <button type="button" id="btnSingle" class="on">单张微调</button>
+        <button type="button" id="btnLink">联动全部</button>
+      </div>
+      <button type="button" class="chip" id="btnLockX">
+        <svg class="ico" id="lockIcon" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5h2a3 3 0 1 1 6 0v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5m0 12a2 2 0 0 1 1 3.73V18a1 1 0 1 1-2 0v-1.27A2 2 0 0 1 12 13"/></svg>
+        <span id="txtLockX">锁定 X 轴（仅调 Y）</span>
+      </button>
+      <span class="sep"></span>
+      <button type="button" class="btn" id="btnCenterX">X 归中</button>
+      <button type="button" class="btn" id="btnReset">满铺重置</button>
+      <button type="button" class="btn" id="btnFit">适配视图</button>
+      <button type="button" class="btn" id="btn3d">3D 视角</button>
+    </div>
+    <div class="meta">
+      <span class="mono" id="readout">#1 · X +0.0% · Y +0.0% · 100% · 0.0°</span>
+      <span id="hint">拖动移位 · Shift 临时锁 X · Ctrl+滚轮缩放 · Alt+滚轮旋转 · 滚轮视图缩放 · 右/中键平移</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const LOCK_CLOSED = '<path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5m0 2a3 3 0 0 1 3 3v3H9V6a3 3 0 0 1 3-3m0 10a2 2 0 0 1 1 3.73V18a1 1 0 1 1-2 0v-1.27A2 2 0 0 1 12 13"/>';
+  const LOCK_OPEN = '<path fill="currentColor" d="M12 1a5 5 0 0 0-5 5h2a3 3 0 1 1 6 0v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5m0 12a2 2 0 0 1 1 3.73V18a1 1 0 1 1-2 0v-1.27A2 2 0 0 1 12 13"/>';
+
+  const root = document.getElementById('root');
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const toolbarWrap = document.getElementById('toolbarWrap');
+  const badgeText = document.getElementById('badgeText');
+  const modeSeg = document.getElementById('modeSeg');
+  const btnSingle = document.getElementById('btnSingle');
+  const btnLink = document.getElementById('btnLink');
+  const btnLockX = document.getElementById('btnLockX');
+  const lockIcon = document.getElementById('lockIcon');
+  const txtLockX = document.getElementById('txtLockX');
+  const btnCenterX = document.getElementById('btnCenterX');
+  const btnReset = document.getElementById('btnReset');
+  const btnFit = document.getElementById('btnFit');
+  const btn3d = document.getElementById('btn3d');
+  const readoutEl = document.getElementById('readout');
+  const hintEl = document.getElementById('hint');
+
+  const thumbs = Object.create(null);
+  const imgCache = new Map();
+
+  let state = null;
+  let activeIdx = 0;
+  let linkAll = false;
+  let lockX = false;
+  let prevSelectedFrame = undefined;
+  let viewZoom = 1;
+  let viewPan = { x: 0, y: 0 };
+  let hoveredIdx = null;
+  let drag = null;
+  let rafId = 0;
+  let wheelStepTimer = 0;
+  let wheelStepActive = false;
+  let size = { w: 800, h: 600 };
+
+  function post(type, payload) {
+    window.parent.postMessage(Object.assign({ type }, payload || {}), '*');
+  }
+
+  function isZh() {
+    return String((state && state.locale) || 'zh').toLowerCase().startsWith('zh');
+  }
+
+  function opts() {
+    return (state && state.spec && state.spec.options) || {};
+  }
+
+  function applyTheme(theme) {
+    if (!theme) return;
+    const style = document.documentElement.style;
+    for (const k of Object.keys(theme)) {
+      if (theme[k]) style.setProperty(k, theme[k]);
+    }
+  }
+
+  function cssVar(name, fallback) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  function syncLabels() {
+    if (!state) return;
+    const zh = isZh();
+    const o = opts();
+    badgeText.textContent = zh
+      ? (state.spec.titleZh || state.spec.title || '圆盘扇区俯视展开编辑')
+      : (state.spec.title || state.spec.titleZh || 'Top-down sector layout');
+    modeSeg.style.display = o.allowLinkAll === false ? 'none' : 'inline-flex';
+    btnLockX.style.display = o.allowLockX === false ? 'none' : 'inline-flex';
+    btnSingle.textContent = zh ? '单张微调' : 'Single';
+    btnLink.textContent = zh ? '联动全部' : 'Link all';
+    btnSingle.classList.toggle('on', !linkAll);
+    btnLink.classList.toggle('on', linkAll);
+    btnLockX.classList.toggle('on', lockX);
+    lockIcon.innerHTML = lockX ? LOCK_CLOSED : LOCK_OPEN;
+    txtLockX.textContent = zh ? '锁定 X 轴（仅调 Y）' : 'Lock X (Y only)';
+    btnCenterX.textContent = zh ? 'X 归中' : 'Center X';
+    btnReset.textContent = zh ? '满铺重置' : 'Reset fill';
+    btnFit.textContent = zh ? '适配视图' : 'Fit view';
+    btn3d.textContent = zh ? '3D 视角' : '3D view';
+    hintEl.textContent = zh
+      ? '拖动移位 · Shift 临时锁 X · Ctrl+滚轮缩放 · Alt+滚轮旋转 · 滚轮视图缩放 · 右/中键平移'
+      : 'Drag to move · Shift lock X · Ctrl+Wheel scale · Alt+Wheel rotate · Wheel zoom · Right/Mid pan';
+    toolbarWrap.style.right = state.panelOpen ? '296px' : '0px';
+    updateReadout();
+  }
+
+  function updateReadout() {
+    if (!state || !state.frames || !state.frames.length) return;
+    const k = Math.max(0, Math.min(state.frames.length - 1, activeIdx));
+    const l = state.frames[k];
+    const zh = isZh();
+    const prefix = linkAll
+      ? (zh ? `联动 ${state.frames.length} 帧` : `Linked ${state.frames.length}`)
+      : (zh ? `扇区 #${k + 1}` : `Sector #${k + 1}`);
+    const xp = (l.x * 100 >= 0 ? '+' : '') + (l.x * 100).toFixed(1) + '%';
+    const yp = (l.y * 100 >= 0 ? '+' : '') + (l.y * 100).toFixed(1) + '%';
+    const sp = Math.round((l.size > 0 ? l.size : 1) * 100) + '%';
+    const rd = (Number(l.rotationDeg) || 0).toFixed(1) + '°';
+    readoutEl.textContent = `${prefix} · X ${xp} · Y ${yp} · ${sp} · ${rd}`;
+  }
+
+  function geom() {
+    const frames = state.frames || [];
+    const m = Math.max(1, frames.length);
+    const rIn = Math.max(0, Number(state.radii.innerMm) || 0);
+    const rOut = Math.max(rIn + 1, Number(state.radii.outerMm) || 58);
+    const across = 2 * rOut;
+    const sectorSpan = (Math.PI * 2) / m;
+    const half = 0.5 * sectorSpan;
+    const offsetField = opts().offsetField || 'sectorOffsetDeg';
+    const offsetDeg = Number(state.image && state.image[offsetField]) || 0;
+    const phiDeg = Number(state.position && state.position.phiDeg) || 0;
+    const basePhi = ((phiDeg + offsetDeg) * Math.PI) / 180;
+    const sectorPhis = [];
+    for (let k = 0; k < m; k++) sectorPhis.push(basePhi + k * sectorSpan);
+
+    let boxW = across, boxH = across, boxCy = 0;
+    if (m === 2) {
+      boxW = across;
+      boxH = rOut;
+      boxCy = -0.5 * rOut;
+    } else if (m >= 3) {
+      const yTop = -rOut;
+      const yBot = -rIn * Math.cos(half);
+      const xHalf = rOut * Math.sin(half);
+      boxW = 2 * xHalf;
+      boxH = yBot - yTop;
+      boxCy = 0.5 * (yTop + yBot);
+    }
+    return {
+      m, rIn, rOut, across, sectorSpan, half, basePhi, sectorPhis,
+      boxW, boxH, boxCy,
+      wedgeHalfW: (0.5 * boxW) / across,
+      wedgeHalfH: (0.5 * boxH) / across,
+    };
+  }
+
+  function ensureImage(path) {
+    const url = thumbs[path];
+    if (!url) return null;
+    const cur = imgCache.get(path);
+    if (cur && cur.dataset.srcUrl === url) return cur;
+    const img = new Image();
+    img.dataset.srcUrl = url;
+    img.onload = () => scheduleDraw();
+    img.src = url;
+    imgCache.set(path, img);
+    return img;
+  }
+
+  function metrics(layer, g) {
+    const el = imgCache.get(layer.path);
+    const pw = Math.max(1, layer.width || (el && el.naturalWidth) || 1);
+    const ph = Math.max(1, layer.height || (el && el.naturalHeight) || 1);
+    const long = Math.max(pw, ph);
+    const needW = g.boxW / g.across;
+    const needH = g.boxH / g.across;
+    const coverSize = Math.max((needW * long) / pw, (needH * long) / ph) * 1.01;
+    const userScale = Number.isFinite(layer.size) && layer.size > 0 ? layer.size : 1;
+    const effSize = coverSize * userScale;
+    const sx = Number.isFinite(layer.stretchX) && layer.stretchX > 0 ? layer.stretchX : 1;
+    const sy = Number.isFinite(layer.stretchY) && layer.stretchY > 0 ? layer.stretchY : 1;
+    const wNorm = (effSize * sx * pw) / long;
+    const hNorm = (effSize * sy * ph) / long;
+    const halfW = 0.5 * wNorm;
+    const halfH = 0.5 * hNorm;
+    const ux = Number.isFinite(layer.x) ? layer.x : 0;
+    const uy = Number.isFinite(layer.y) ? layer.y : 0;
+    const limX = Math.min(0.5, Math.max(g.wedgeHalfW * 0.85, halfW - g.wedgeHalfW * 0.15));
+    const limY = Math.min(0.5, Math.max(g.wedgeHalfH * 0.85, halfH - g.wedgeHalfH * 0.15));
+    return {
+      wNorm, hNorm,
+      cxNorm: ux,
+      cyNorm: g.boxCy / g.across + uy,
+      limX, limY,
+    };
+  }
+
+  function getView() {
+    const w = Math.max(1, size.w);
+    const h = Math.max(1, size.h);
+    const panelInset = state && state.panelOpen ? 296 : 0;
+    const availW = Math.max(200, w - panelInset);
+    const availH = Math.max(200, h - 150);
+    const rOut = Math.max(1, (state && state.radii.outerMm) || 58);
+    const baseScale = Math.min(availW, availH) / (2 * rOut * 1.24);
+    const scale = baseScale * viewZoom;
+    return {
+      w, h,
+      cx: availW * 0.5 + viewPan.x,
+      cy: 52 + availH * 0.5 + viewPan.y,
+      scale,
+      acrossPx: 2 * rOut * scale,
+    };
+  }
+
+  function badgeCenter(k, g, v) {
+    const phi = g.sectorPhis[k];
+    const r = g.rOut * v.scale + 16;
+    return { x: v.cx + Math.sin(phi) * r, y: v.cy - Math.cos(phi) * r };
+  }
+
+  function hitTest(px, py) {
+    if (!state || !state.frames.length) return { sector: null, badge: null };
+    const g = geom();
+    const v = getView();
+    for (let k = 0; k < g.m; k++) {
+      const b = badgeCenter(k, g, v);
+      if (Math.hypot(px - b.x, py - b.y) <= 13) return { sector: k, badge: k };
+    }
+    const dx = px - v.cx;
+    const dy = py - v.cy;
+    const rMm = Math.hypot(dx, dy) / Math.max(1e-6, v.scale);
+    if (rMm < g.rIn || rMm > g.rOut) return { sector: null, badge: null };
+    const ang = Math.atan2(dx, -dy);
+    const rel = ((ang - g.basePhi + g.half) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    return { sector: Math.min(g.m - 1, Math.floor(rel / g.sectorSpan)), badge: null };
+  }
+
+  function clampCoord(val, lim) {
+    const doClamp = opts().clampToSector !== false;
+    const next = doClamp ? Math.max(-lim, Math.min(lim, val)) : Math.max(-0.5, Math.min(0.5, val));
+    return Math.round(next * 10000) / 10000;
+  }
+
+  function layerFilter(layer) {
+    const parts = [];
+    if (!(state.image && state.image.colour)) parts.push('grayscale(1)');
+    if (layer.brightness) parts.push(`brightness(${Math.max(0, 1 + layer.brightness / 100).toFixed(3)})`);
+    if (layer.contrast) parts.push(`contrast(${Math.max(0, 1 + layer.contrast / 100).toFixed(3)})`);
+    if (layer.invert) parts.push('invert(1)');
+    return parts.length ? parts.join(' ') : 'none';
+  }
+
+  function roundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function scheduleDraw() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      draw();
+    });
+  }
+
+  function draw() {
+    if (!state || !state.frames.length) return;
+    const v = getView();
+    const g = geom();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tw = Math.max(1, Math.round(v.w * dpr));
+    const th = Math.max(1, Math.round(v.h * dpr));
+    if (cv.width !== tw || cv.height !== th) {
+      cv.width = tw;
+      cv.height = th;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, v.w, v.h);
+
+    const rInPx = g.rIn * v.scale;
+    const rOutPx = g.rOut * v.scale;
+    const accent = cssVar('--oc-accent', '#7c3aed');
+    const fg = cssVar('--oc-fg-default', '#1f2328');
+    const muted = cssVar('--oc-fg-muted', '#656d76');
+    const zh = isZh();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(v.cx, v.cy, rOutPx, 0, Math.PI * 2);
+    ctx.arc(v.cx, v.cy, rInPx, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(130, 138, 156, 0.14)';
+    ctx.fill('evenodd');
+    ctx.restore();
+
+    const safeActive = Math.max(0, Math.min(g.m - 1, activeIdx));
+    for (let k = 0; k < g.m; k++) {
+      const layer = state.frames[k];
+      const phi = g.sectorPhis[k];
+      const imgEl = ensureImage(layer.path);
+      const m = metrics(layer, g);
+      const a0 = -Math.PI / 2 - g.half;
+      const a1 = -Math.PI / 2 + g.half;
+
+      ctx.save();
+      ctx.translate(v.cx, v.cy);
+      ctx.rotate(phi);
+      ctx.beginPath();
+      if (g.m === 1) {
+        ctx.arc(0, 0, rOutPx, 0, Math.PI * 2);
+        ctx.arc(0, 0, rInPx, 0, Math.PI * 2, true);
+      } else {
+        ctx.arc(0, 0, rOutPx, a0, a1, false);
+        ctx.arc(0, 0, rInPx, a1, a0, true);
+        ctx.closePath();
+      }
+      ctx.clip('evenodd');
+
+      if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+        ctx.save();
+        ctx.translate(m.cxNorm * v.acrossPx, m.cyNorm * v.acrossPx);
+        ctx.rotate(((Number(layer.rotationDeg) || 0) * Math.PI) / 180);
+        ctx.imageSmoothingEnabled = !layer.pixelated;
+        ctx.filter = layerFilter(layer);
+        const dw = m.wNorm * v.acrossPx;
+        const dh = m.hNorm * v.acrossPx;
+        ctx.drawImage(imgEl, -dw * 0.5, -dh * 0.5, dw, dh);
+        ctx.restore();
+      }
+      if (!linkAll && k !== safeActive && hoveredIdx !== k) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        ctx.fillRect(-rOutPx, -rOutPx, rOutPx * 2, rOutPx * 2);
+      }
+      ctx.restore();
+    }
+
+    const dOuter = state.radii.dataOuterMm;
+    if (dOuter && dOuter > g.rIn && dOuter < g.rOut) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(v.cx, v.cy, dOuter * v.scale, 0, Math.PI * 2);
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(124, 58, 237, 0.45)';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(100, 110, 128, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(v.cx, v.cy, rOutPx, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(v.cx, v.cy, rInPx, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+
+    if (g.m > 1) {
+      for (const pass of [['rgba(255,255,255,0.85)', 2], ['rgba(30,41,59,0.35)', 1]]) {
+        ctx.save();
+        ctx.strokeStyle = pass[0];
+        ctx.lineWidth = pass[1];
+        for (let k = 0; k < g.m; k++) {
+          const dPhi = g.sectorPhis[k] - g.half;
+          ctx.beginPath();
+          ctx.moveTo(v.cx + Math.sin(dPhi) * rInPx, v.cy - Math.cos(dPhi) * rInPx);
+          ctx.lineTo(v.cx + Math.sin(dPhi) * rOutPx, v.cy - Math.cos(dPhi) * rOutPx);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    for (let k = 0; k < g.m; k++) {
+      const isTarget = linkAll || k === safeActive;
+      if (!isTarget && hoveredIdx !== k) continue;
+      const phi = g.sectorPhis[k];
+      const a0 = -Math.PI / 2 - g.half;
+      const a1 = -Math.PI / 2 + g.half;
+      ctx.save();
+      ctx.translate(v.cx, v.cy);
+      ctx.rotate(phi);
+      ctx.beginPath();
+      if (g.m === 1) {
+        ctx.arc(0, 0, rOutPx, 0, Math.PI * 2);
+        ctx.arc(0, 0, rInPx, 0, Math.PI * 2, true);
+      } else {
+        ctx.arc(0, 0, rOutPx, a0, a1, false);
+        ctx.arc(0, 0, rInPx, a1, a0, true);
+        ctx.closePath();
+      }
+      ctx.strokeStyle = k === safeActive ? accent : 'rgba(124, 58, 237, 0.55)';
+      ctx.lineWidth = k === safeActive ? 2.5 : 1.5;
+      ctx.stroke();
+
+      if (k === safeActive) {
+        const m = metrics(state.frames[k], g);
+        const ix = m.cxNorm * v.acrossPx;
+        const iy = m.cyNorm * v.acrossPx;
+
+        ctx.beginPath();
+        ctx.moveTo(0, -rInPx);
+        ctx.lineTo(0, -rOutPx);
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+
+        const txHalf = Math.min(rOutPx * Math.sin(g.half), 48);
+        ctx.beginPath();
+        ctx.moveTo(ix - txHalf, iy);
+        ctx.lineTo(ix + txHalf, iy);
+        ctx.strokeStyle = lockX ? 'rgba(148, 163, 184, 0.7)' : 'rgba(239, 68, 68, 0.9)';
+        ctx.lineWidth = lockX ? 1.4 : 1.6;
+        ctx.setLineDash(lockX ? [3, 4] : [4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(ix, iy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        roundedRect(-22, -rOutPx + 8, 44, 16, 8);
+        ctx.fill();
+        ctx.fillStyle = '#34d399';
+        ctx.fillText(zh ? 'Y 径向' : 'Y Rad', 0, -rOutPx + 16);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        roundedRect(ix + 10, iy - 8, 44, 16, 8);
+        ctx.fill();
+        ctx.fillStyle = lockX ? '#cbd5e1' : '#f87171';
+        ctx.fillText(lockX ? (zh ? 'X 已锁' : 'X Lock') : (zh ? 'X 切向' : 'X Tan'), ix + 32, iy);
+      }
+      ctx.restore();
+    }
+
+    const lamp = state.lampMm || [0, 150, 350];
+    const thetaLamp = Math.hypot(lamp[0], lamp[1]) < 1e-6 ? 0 : Math.atan2(lamp[0], lamp[1]);
+    ctx.save();
+    ctx.translate(v.cx, v.cy);
+    ctx.rotate(thetaLamp);
+    ctx.beginPath();
+    ctx.moveTo(0, -(rOutPx + 29));
+    ctx.lineTo(-5.5, -(rOutPx + 21));
+    ctx.lineTo(5.5, -(rOutPx + 21));
+    ctx.closePath();
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+
+    for (let k = 0; k < g.m; k++) {
+      const b = badgeCenter(k, g, v);
+      const isAct = k === safeActive;
+      const isLit = linkAll || isAct || hoveredIdx === k;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, isAct ? 11.5 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = isAct ? accent : isLit ? 'rgba(124, 58, 237, 0.16)' : 'rgba(255, 255, 255, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = isAct ? '#fff' : isLit ? accent : 'rgba(100, 110, 128, 0.45)';
+      ctx.lineWidth = isAct ? 2 : 1.2;
+      ctx.stroke();
+      ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isAct ? '#fff' : isLit ? accent : fg;
+      ctx.fillText(String(k + 1), b.x, b.y + 0.5);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = muted;
+    ctx.fillText(linkAll ? (zh ? '联动' : 'LINK') : `#${safeActive + 1}`, v.cx, v.cy);
+    ctx.restore();
+  }
+
+  function pointerLocal(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function targetIndices() {
+    if (!state) return [];
+    if (linkAll) return state.frames.map((_, i) => i);
+    return [Math.max(0, Math.min(state.frames.length - 1, activeIdx))];
+  }
+
+  function wrapDeg(d) {
+    let v = ((d + 180) % 360 + 360) % 360 - 180;
+    if (v <= -180) v += 360;
+    return Math.round(v * 10) / 10;
+  }
+
+  function beginWheelStep() {
+    if (!wheelStepActive) {
+      wheelStepActive = true;
+      post('discratcher:viewport:step');
+    }
+    clearTimeout(wheelStepTimer);
+    wheelStepTimer = setTimeout(() => { wheelStepActive = false; }, 400);
+  }
+
+  cv.addEventListener('contextmenu', (e) => e.preventDefault());
+  cv.addEventListener('pointerdown', (e) => {
+    if (!state) return;
+    const pt = pointerLocal(e);
+    if (e.button === 1 || e.button === 2) {
+      cv.setPointerCapture(e.pointerId);
+      drag = { kind: 'pan', sx: pt.x, sy: pt.y, px: viewPan.x, py: viewPan.y, moved: false, stepped: false, snaps: [] };
+      cv.classList.add('dragging');
+      return;
+    }
+    if (e.button !== 0) return;
+    const hit = hitTest(pt.x, pt.y);
+    if (hit.sector === null) return;
+    const k = hit.sector;
+    if (hit.badge !== null) {
+      activeIdx = k;
+      linkAll = false;
+      post('discratcher:viewport:selectFrame', { frameIndex: k });
+      syncLabels();
+      scheduleDraw();
+      return;
+    }
+    activeIdx = k;
+    if (!linkAll) post('discratcher:viewport:selectFrame', { frameIndex: k });
+    const idxs = targetIndices();
+    cv.setPointerCapture(e.pointerId);
+    drag = {
+      kind: 'frame',
+      sectorIdx: k,
+      sx: pt.x, sy: pt.y,
+      moved: false, stepped: false,
+      snaps: idxs.map((idx) => ({
+        idx,
+        x: Number(state.frames[idx].x) || 0,
+        y: Number(state.frames[idx].y) || 0,
+      })),
+    };
+    cv.classList.add('dragging');
+    syncLabels();
+    scheduleDraw();
+  });
+
+  cv.addEventListener('pointermove', (e) => {
+    if (!state) return;
+    const pt = pointerLocal(e);
+    if (!drag) {
+      const hit = hitTest(pt.x, pt.y);
+      if (hoveredIdx !== hit.sector) {
+        hoveredIdx = hit.sector;
+        cv.classList.toggle('clickable', hoveredIdx !== null);
+        scheduleDraw();
+      }
+      return;
+    }
+    const dsx = pt.x - drag.sx;
+    const dsy = pt.y - drag.sy;
+    if (!drag.moved && Math.hypot(dsx, dsy) > 1.5) drag.moved = true;
+    if (drag.kind === 'pan') {
+      viewPan = { x: drag.px + dsx, y: drag.py + dsy };
+      scheduleDraw();
+      return;
+    }
+    if (!drag.moved) return;
+    if (!drag.stepped) {
+      drag.stepped = true;
+      post('discratcher:viewport:step');
+    }
+    const g = geom();
+    const v = getView();
+    const phi = g.sectorPhis[drag.sectorIdx] != null ? g.sectorPhis[drag.sectorIdx] : g.basePhi;
+    const doLockX = lockX || e.shiftKey;
+    const localDx = doLockX ? 0 : (Math.cos(phi) * dsx + Math.sin(phi) * dsy) / Math.max(1, v.acrossPx);
+    const localDy = (-Math.sin(phi) * dsx + Math.cos(phi) * dsy) / Math.max(1, v.acrossPx);
+    const updates = [];
+    for (const s of drag.snaps) {
+      const f = state.frames[s.idx];
+      const m = metrics(f, g);
+      const patch = {};
+      if (!doLockX) {
+        f.x = clampCoord(s.x + localDx, m.limX);
+        patch.x = f.x;
+      }
+      f.y = clampCoord(s.y + localDy, m.limY);
+      patch.y = f.y;
+      updates.push({ index: s.idx, patch });
+    }
+    post('discratcher:viewport:updateFrames', { updates });
+    updateReadout();
+    scheduleDraw();
+  });
+
+  function endDrag(e) {
+    if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
+    drag = null;
+    cv.classList.remove('dragging');
+    scheduleDraw();
+  }
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('pointerleave', () => {
+    if (!drag && hoveredIdx !== null) {
+      hoveredIdx = null;
+      cv.classList.remove('clickable');
+      scheduleDraw();
+    }
+  });
+
+  cv.addEventListener('wheel', (e) => {
+    if (!state) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      beginWheelStep();
+      const factor = e.deltaY < 0 ? 1.05 : 1 / 1.05;
+      const updates = targetIndices().map((idx) => {
+        const f = state.frames[idx];
+        const cur = Number.isFinite(f.size) && f.size > 0 ? f.size : 1;
+        f.size = Math.round(Math.max(0.05, Math.min(3.0, cur * factor)) * 1000) / 1000;
+        return { index: idx, patch: { size: f.size } };
+      });
+      post('discratcher:viewport:updateFrames', { updates });
+      updateReadout();
+      scheduleDraw();
+      return;
+    }
+    if (e.altKey) {
+      beginWheelStep();
+      const delta = e.deltaY < 0 ? 1 : -1;
+      const updates = targetIndices().map((idx) => {
+        const f = state.frames[idx];
+        f.rotationDeg = wrapDeg((Number(f.rotationDeg) || 0) + delta);
+        return { index: idx, patch: { rotationDeg: f.rotationDeg } };
+      });
+      post('discratcher:viewport:updateFrames', { updates });
+      updateReadout();
+      scheduleDraw();
+      return;
+    }
+    viewZoom = Math.max(0.5, Math.min(4.0, viewZoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    scheduleDraw();
+  }, { passive: false });
+
+  btnSingle.addEventListener('click', () => {
+    if (!state) return;
+    linkAll = false;
+    activeIdx = Math.max(0, Math.min(state.frames.length - 1, activeIdx));
+    post('discratcher:viewport:selectFrame', { frameIndex: activeIdx });
+    syncLabels();
+    scheduleDraw();
+  });
+  btnLink.addEventListener('click', () => {
+    if (!state) return;
+    linkAll = true;
+    post('discratcher:viewport:selectFrame', { frameIndex: null });
+    syncLabels();
+    scheduleDraw();
+  });
+  btnLockX.addEventListener('click', () => {
+    lockX = !lockX;
+    syncLabels();
+    scheduleDraw();
+  });
+  btnCenterX.addEventListener('click', () => {
+    if (!state) return;
+    post('discratcher:viewport:step');
+    const updates = targetIndices().map((idx) => {
+      state.frames[idx].x = 0;
+      return { index: idx, patch: { x: 0 } };
+    });
+    post('discratcher:viewport:updateFrames', { updates });
+    updateReadout();
+    scheduleDraw();
+  });
+  btnReset.addEventListener('click', () => {
+    if (!state) return;
+    post('discratcher:viewport:step');
+    const updates = targetIndices().map((idx) => {
+      Object.assign(state.frames[idx], { x: 0, y: 0, size: 1.0, rotationDeg: 0 });
+      return { index: idx, patch: { x: 0, y: 0, size: 1.0, rotationDeg: 0 } };
+    });
+    post('discratcher:viewport:updateFrames', { updates });
+    updateReadout();
+    scheduleDraw();
+  });
+  btnFit.addEventListener('click', () => {
+    viewZoom = 1;
+    viewPan = { x: 0, y: 0 };
+    scheduleDraw();
+  });
+  btn3d.addEventListener('click', () => post('discratcher:viewport:bypass'));
+
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'discratcher:viewport:assets' && msg.thumbnails) {
+      for (const [k, v] of Object.entries(msg.thumbnails)) thumbs[k] = v;
+      scheduleDraw();
+      return;
+    }
+    if (msg.type === 'discratcher:viewport:state') {
+      const firstInit = !state;
+      const incoming = msg;
+      // Avoid overwriting live dragged frame coordinates mid-drag
+      if (drag && drag.kind === 'frame' && state) {
+        const liveFrames = state.frames;
+        state = Object.assign({}, incoming, { frames: liveFrames });
+      } else {
+        state = incoming;
+      }
+      applyTheme(state.theme);
+      if (firstInit) {
+        const o = opts();
+        linkAll = Boolean(o.defaultLinkAll);
+        lockX = Boolean(o.defaultLockX);
+        activeIdx = typeof state.selectedFrame === 'number' ? state.selectedFrame : 0;
+      } else if (state.selectedFrame !== prevSelectedFrame) {
+        if (typeof state.selectedFrame === 'number') {
+          activeIdx = Math.max(0, Math.min(state.frames.length - 1, state.selectedFrame));
+          linkAll = false;
+        } else if (typeof prevSelectedFrame === 'number') {
+          linkAll = true;
+        }
+      }
+      prevSelectedFrame = state.selectedFrame;
+      syncLabels();
+      scheduleDraw();
+    }
+  });
+
+  const ro = new ResizeObserver((entries) => {
+    const r = entries[0] && entries[0].contentRect;
+    if (!r) return;
+    size = { w: Math.max(1, r.width), h: Math.max(1, r.height) };
+    scheduleDraw();
+  });
+  ro.observe(root);
+  const initRect = root.getBoundingClientRect();
+  size = { w: Math.max(1, initRect.width), h: Math.max(1, initRect.height) };
+  post('discratcher:viewport:ready');
+})();
+</script>
+</body>
+</html>

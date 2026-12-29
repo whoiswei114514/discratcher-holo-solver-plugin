@@ -24,7 +24,7 @@ whoiswei114514/discratcher-holo-solver-plugin
   - `angle`：於同一圓碟網格中聯合求解傾斜多影格，並可透過異角抑暗強度（`suppression`）壓抑鄰影格串擾。
   - `radialStrips`：同心圓環條帶分區，從空間域徹底隔離各影格繞射單元。
   - `hogelGrid`：沿徑向與切向劃分亞毫米級 H1-H2 全像方塊陣，可自訂 `stripWidthMm`。
-  - `sectors`：扇形滿鋪圓碟分區（依各扇區外接框 `cover` 縮放並裁切，支援每影格連續位置/大小/旋轉微調與 `sectorOffsetDeg` 分界線旋轉偏移），提供 `sectorMode`（`singleActive` 單區獨亮 / `standard` 同普通求解）切換，並透過宣告式 `viewportEditors`（`sectorLayout2d`）於主程式自動展開為俯視編輯模式（支援單張扇區邊界內微操、聯動全部與鎖定 X 切向僅調 Y 徑向）。
+  - `sectors`：扇形滿鋪圓碟分區（依各扇區外接框 `cover` 縮放並裁切，支援每影格連續位置/大小/旋轉微調與 `sectorOffsetDeg` 分界線旋轉偏移），提供 `sectorMode`（`singleActive` 單區獨亮 / `standard` 同普通求解）切換，並自帶獨立沙盒化 `viewportEditors` 畫布（`ui/sector-editor.html`），於主程式自動展開為俯視編輯模式（支援單張扇區邊界內微操、聯動全部與鎖定 X 切向僅調 Y 徑向；後續改進畫布只需更新外掛）。
 - **差異區自適應 Hogel（`hogelMode`：`uniform` / `adaptive`）**：
   - 於「動畫／序列」面板提供獨立切換開關（當 `multiplex` 為 `hogelGrid` 或 `radialStrips` 時顯示）。
   - `uniform` 會對整張光碟進行均勻空間分區；`adaptive` 則於靜態、近似靜態區域及暗背景自動複用平滑全影格聯合求解（消除靜態區顆粒感與暗場過曝），僅在具備光學可分性的真實差異區域進行動態二態聚類與羽化邊界分區。

@@ -24,7 +24,7 @@ whoiswei114514/discratcher-holo-solver-plugin
   - `angle`: Joint tilt-angle solving on one shared grid with configurable off-angle suppression (`suppression`).
   - `radialStrips`: Concentric radial strips isolating diffraction cells per frame.
   - `hogelGrid`: Sub-millimetre radial/tangential H1-H2 hogel partitions with configurable `stripWidthMm`.
-  - `sectors`: Edge-to-edge pie-sector wedge filling (`cover` scaling with per-frame continuous position/scale/rotation and `sectorOffsetDeg` divider offset) for 360° spin playback, with selectable `sectorMode` (`singleActive` vs `standard` picture solving) and declarative `viewportEditors` (`sectorLayout2d`) for automatic top-down unfolded editing, per-sector drag clamping, link-all adjustment, and X-axis (tangent) lock (`Y` radial only).
+  - `sectors`: Edge-to-edge pie-sector wedge filling (`cover` scaling with per-frame continuous position/scale/rotation and `sectorOffsetDeg` divider offset) for 360° spin playback, with selectable `sectorMode` (`singleActive` vs `standard` picture solving) and a plugin-owned sandboxed `viewportEditors` canvas (`ui/sector-editor.html`) for automatic top-down unfolded editing, per-sector drag clamping, link-all adjustment, and X-axis (tangent) lock (`Y` radial only).
 - **Adaptive Hogel (`hogelMode`: `uniform` / `adaptive`)**:
   - Independent toggle in the **Animation** inspector slot (`visibleWhen` `multiplex` is `hogelGrid` or `radialStrips`).
   - `uniform` applies full-disc spatial partitioning everywhere; `adaptive` keeps static and near-static areas (plus dark backgrounds) on smooth full-frame joint solving, enabling dynamic 2-state clustering, optical separability gating, and feathered spatial Hogel partitioning only where real frame differences exist.
