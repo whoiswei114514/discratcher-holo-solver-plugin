@@ -5611,15 +5611,15 @@ mod tests {
         ];
         for (name, lamp_mm, eye_offset_mm, distance_mm) in cases {
             let opts = Options { grid: 192, distance_mm, eye_offset_mm, ..Default::default() };
+            let theta = if lamp_mm[0].hypot(lamp_mm[1]) < 1e-6 { 0.0 } else { lamp_mm[0].atan2(lamp_mm[1]) };
             let sc = Scene {
                 lamp_mm: Some(lamp_mm),
                 distance_mm: Some(distance_mm),
                 eye_offset_mm: Some(eye_offset_mm),
                 fiducial: true,
-                ..Scene::of(vec![pos("0", 0.0, 30.0).holding(vec![Item::Picture(full_mono.clone())])])
+                ..Scene::of(vec![pos("0", theta.to_degrees(), 30.0).holding(vec![Item::Picture(full_mono.clone())])])
             };
             let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
-            let theta = if lamp_mm[0].hypot(lamp_mm[1]) < 1e-6 { 0.0 } else { lamp_mm[0].atan2(lamp_mm[1]) };
             let pt = |ang_rad: f64, r: f64| -> (f64, f64) { (r * ang_rad.sin(), -r * ang_rad.cos()) };
             let cell_at = |x: f64, y: f64| -> (usize, &[f32]) {
                 let u = (x / across + 0.5).clamp(0.0, 0.999999);
@@ -5663,7 +5663,7 @@ mod tests {
     #[test]
     fn sectors_fan_fill_per_frame_position_and_modes() {
         let base_item: Item = serde_json::from_str(
-            r#"{"kind":"picture","id":"sec","path":"a.png","frames":[{"path":"b.png"}],"multiplex":"sectors","x":0,"y":0,"size":1,"rotationDeg":0}"#,
+            r#"{"kind":"picture","id":"sec","path":"a.png","frames":[{"path":"b.png","x":0,"y":0,"size":1,"rotationDeg":0}],"multiplex":"sectors","x":0,"y":0,"size":1,"rotationDeg":0}"#,
         )
         .unwrap();
         let Item::Picture(pic) = base_item else { panic!("expected Picture") };
