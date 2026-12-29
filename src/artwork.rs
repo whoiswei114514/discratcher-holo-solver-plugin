@@ -506,6 +506,12 @@ impl Composition {
         Ok(Self::new(out))
     }
 
+    /// Pixel dimensions `(width, height)` of the primary (first) layer, if any.
+    #[inline]
+    pub fn primary_dimensions(&self) -> Option<(usize, usize)> {
+        self.layers.first().map(|p| (p.picture.width, p.picture.height))
+    }
+
     /// Grey, 0 ..= 255, at a disc position (see the module note). Where no picture covers
     /// the disc it stays light, so empty space adds no write load.
     #[inline]

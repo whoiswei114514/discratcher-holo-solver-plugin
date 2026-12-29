@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -145,6 +145,70 @@
           ]
         },
         {
+          "type": "segmented",
+          "field": "sectorMode",
+          "label": "Sector mode",
+          "labelZh": "扇区求解模式",
+          "help": "Single active lights one sector at the brightest azimuth with cross-sector suppression; Standard uses the same solver as normal pictures with zero cross-sector suppression.",
+          "helpZh": "单区独亮自动将每个扇区对准最亮方位并抑制其他扇区；同普通求解完全复用普通图片求解算法，不做跨扇区抑制。",
+          "default": "singleActive",
+          "visibleWhen": { "field": "multiplex", "equals": "sectors" },
+          "options": [
+            {
+              "value": "singleActive",
+              "label": "Single active",
+              "labelZh": "单区独亮",
+              "help": "Auto-aligns each wedge to the brightest rotation azimuth (lamp ± 90°) with cross-sector dark suppression.",
+              "helpZh": "自动将每个扇区对准最亮旋转方位（光源 ±90°）并施加跨扇区抑暗（默认抑暗 1.2）。"
+            },
+            {
+              "value": "standard",
+              "label": "Standard",
+              "labelZh": "同普通求解",
+              "help": "Solves each wedge using the exact same algorithm as a normal single picture, with zero cross-sector suppression.",
+              "helpZh": "与普通单张图片完全相同的求解算法，不做跨扇区抑暗。"
+            }
+          ]
+        },
+        {
+          "type": "slider",
+          "field": "sectorOffsetDeg",
+          "label": "Sector rotation offset",
+          "labelZh": "扇区起始角度偏移",
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "default": 0,
+          "visibleWhen": { "field": "multiplex", "equals": "sectors" }
+        },
+        {
+          "type": "segmented",
+          "field": "colourSolver",
+          "label": "Colour solver",
+          "labelZh": "彩色求解器",
+          "default": "enhanced",
+          "visibleWhen": {
+            "all": [
+              { "field": "multiplex", "equals": "sectors" },
+              { "field": "sectorMode", "equals": "standard" },
+              { "field": "colour", "equals": true }
+            ]
+          },
+          "options": [
+            {
+              "value": "enhanced",
+              "label": "Enhanced",
+              "labelZh": "增强（抗死区）"
+            },
+            {
+              "value": "original",
+              "label": "Original",
+              "labelZh": "原版"
+            }
+          ]
+        },
+        {
           "type": "slider",
           "field": "stripWidthMm",
           "label": "Strip / hogel width",
@@ -165,7 +229,7 @@
           "max": 3.0,
           "step": 0.05,
           "default": 0.25,
-          "visibleWhen": { "field": "multiplex", "equals": "angle" }
+          "visibleWhen": { "field": "multiplex", "in": ["angle", "sectors"] }
         },
         {
           "type": "toggle",
@@ -296,8 +360,8 @@
           "field": "fiducial",
           "label": "Rim alignment fiducial",
           "labelZh": "外圈光源方向刻度",
-          "help": "Burn a rim marker pointing toward the design lamp azimuth (broadband center arrowhead plus flanking bright pointers).",
-          "helpZh": "在光盘边缘刻录指向设计光源方位的定位标记（含宽带中心箭头与两侧亮角指引箭标）。",
+          "help": "Burn a single broadband center arrowhead on the outer rim pointing toward the design lamp azimuth.",
+          "helpZh": "在光盘外圈边缘刻录单个指向设计光源方位的宽带中心箭头。",
           "default": false
         }
       ]
@@ -369,6 +433,7 @@
           "kind": "inline",
           "data": {
             "solverModes": ["angle", "radialStrips", "hogelGrid", "sectors"],
+            "sectorModes": ["singleActive", "standard"],
             "colourSolvers": ["enhanced", "original"],
             "hogelModes": ["uniform", "adaptive"],
             "deadZoneFill": ["background", "spinFill"],

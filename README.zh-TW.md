@@ -24,14 +24,14 @@ whoiswei114514/discratcher-holo-solver-plugin
   - `angle`：於同一圓碟網格中聯合求解傾斜多影格，並可透過異角抑暗強度（`suppression`）壓抑鄰影格串擾。
   - `radialStrips`：同心圓環條帶分區，從空間域徹底隔離各影格繞射單元。
   - `hogelGrid`：沿徑向與切向劃分亞毫米級 H1-H2 全像方塊陣，可自訂 `stripWidthMm`。
-  - `sectors`：將各影格分配至圓碟不同方位角扇區，隨光碟旋轉實現無串擾連續動畫。
+  - `sectors`：扇形滿鋪圓碟分區（依各扇區外接框 `cover` 縮放並裁切，支援每影格連續位置/大小/旋轉微調與 `sectorOffsetDeg` 分界線旋轉偏移），並提供 `sectorMode`（`singleActive` 單區獨亮 / `standard` 同普通求解）切換。
 - **差異區自適應 Hogel（`hogelMode`：`uniform` / `adaptive`）**：
   - 於「動畫／序列」面板提供獨立切換開關（當 `multiplex` 為 `hogelGrid` 或 `radialStrips` 時顯示）。
   - `uniform` 會對整張光碟進行均勻空間分區；`adaptive` 則於靜態、近似靜態區域及暗背景自動複用平滑全影格聯合求解（消除靜態區顆粒感與暗場過曝），僅在具備光學可分性的真實差異區域進行動態二態聚類與羽化邊界分區。
 - **增強多角度光譜彩色求解器**：支援全彩 3D 模型（`colour: true`）與增強型彩色圖片求解（`colourSolver: "enhanced"` 採用超低頻載波與 `±0.5°` 俯仰穩健保護，並保留 `"original"` 原版演算法切換）。
 - **全角度旋轉求解與死區處理**：可開啟 `spin` 進行 360° 無死區旋轉求解；關閉時可透過 `deadZoneFill` 於 `"background"`（柔和暗背景）與 `"spinFill"`（轉角補刻）之間切換。
 - **彩色 3D 網格載入器（`DMSH` v2）**：支援為 glTF / GLB / OBJ 模型載入頂點色與烘焙後的 UV 紋理圖集。
-- **手機閃光燈預設與外圈定位刻度（`sceneLighting` / `groupLighting`）**：透過宣告式 `uiPanels` 向光照面板注入 `手機閃光燈` / `居中視線` 預設、`eyeOffsetMm` 視線偏移與 `v1.0.7` 升級版 `fiducial` 外圈光源方向刻度（寬帶中心箭頭於任意旋轉角下可見，兩側亮角指引箭標於 `turn = 0°` 設計姿態下即清晰發亮）。同時支援 Discratcher `v0.3.15` 浮動面板的緊湊 `animationFrame` / `groupLighting` 可折疊槽位。
+- **手機閃光燈預設與外圈定位刻度（`sceneLighting` / `groupLighting`）**：透過宣告式 `uiPanels` 向光照面板注入 `手機閃光燈` / `居中視線` 預設、`eyeOffsetMm` 視線偏移與 `v1.0.8` 簡化版 `fiducial` 外圈光源方向刻度（僅保留單個指向設計光源方位的寬帶中心箭頭）。同時支援 Discratcher `v0.3.15` 浮動面板的緊湊 `animationFrame` / `groupLighting` 可折疊槽位。
 - **光學物理顧問、無頭預覽算圖與 ISO 建置**：提供常駐 NDJSON JSON-RPC `worker`（`solveWeights`、`responseTables`、`prepare`、`loadMesh`、`advisor`、`renderPreview`）與可中途取消的 `build-iso` 子程序，並附帶 `預熱光學碼本（Prewarm Optical Codebook）` 自訂動作。
 
 ## MCP 自聲明

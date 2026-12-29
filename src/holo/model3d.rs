@@ -839,6 +839,23 @@ impl HogelMode {
     }
 }
 
+/// Optical solving mode for `SequenceMultiplex::Sectors`.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SectorMode {
+    /// Only one sector lights up at the brightest rotation azimuth (cross-sector suppression).
+    #[default]
+    SingleActive,
+    /// Identical to normal single-picture solving with zero cross-sector suppression.
+    Standard,
+}
+
+impl SectorMode {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Colour solver backend for a single-frame colour picture.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -901,6 +918,10 @@ struct LegacySceneSequence {
     #[serde(default)]
     pub hogel_mode: HogelMode,
     #[serde(default)]
+    pub sector_mode: SectorMode,
+    #[serde(default)]
+    pub sector_offset_deg: f64,
+    #[serde(default)]
     pub strip_width_mm: Option<f64>,
     #[serde(default)]
     pub suppression: Option<f64>,
@@ -950,6 +971,8 @@ impl From<LegacySceneSequence> for SceneImage {
             tilt_deg: seq.tilt_deg,
             multiplex: seq.multiplex,
             hogel_mode: seq.hogel_mode,
+            sector_mode: seq.sector_mode,
+            sector_offset_deg: seq.sector_offset_deg,
             strip_width_mm: seq.strip_width_mm,
             suppression: seq.suppression,
             spin: seq.spin,
@@ -1148,6 +1171,12 @@ pub struct SceneImage {
     /// Spatial Hogel mode (`uniform` vs `adaptive` diff-region partitioning) for `HogelGrid` / `RadialStrips`.
     #[serde(default, skip_serializing_if = "HogelMode::is_default")]
     pub hogel_mode: HogelMode,
+    /// Sector solving mode (`singleActive` vs `standard`) for `Sectors`.
+    #[serde(default, skip_serializing_if = "SectorMode::is_default")]
+    pub sector_mode: SectorMode,
+    /// Azimuth offset in degrees rotating the sector divider lines for `Sectors`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sector_offset_deg: f64,
     /// Spatial strip width or hogel pitch in mm for `RadialStrips` / `HogelGrid` (default 0.6 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strip_width_mm: Option<f64>,

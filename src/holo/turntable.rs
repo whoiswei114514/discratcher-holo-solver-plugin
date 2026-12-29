@@ -2332,6 +2332,7 @@ fn solve_sequence_patch(
     lamp: V3,
     tilt: f64,
     bg: usize,
+    cb: &Codebook,
     resp: &Responses,
     preset: &DiscGeometryPreset,
 ) -> Result<Patch, String> {
@@ -2808,25 +2809,47 @@ fn solve_sequence_patch(
         }
         model3d::SequenceMultiplex::Sectors => {
             let sector_span = std::f64::consts::TAU / m as f64;
-            let suppression = seq.suppression.unwrap_or(DEFAULT_SEQUENCE_SUPPRESSION).clamp(0.0, 3.0);
-            let sector_phis: Vec<f64> = (0..m).map(|k| phi_rad + k as f64 * sector_span).collect();
-            // Auto-fit centered full-disc artwork upright into each sector wedge's sweet spot
-            // unless the user explicitly positioned the layer inside a wedge.
-            let r_mid = 0.5 * (preset.inner_radius_mm + preset.outer_radius_mm);
-            let radial_h = (preset.outer_radius_mm - preset.inner_radius_mm) * 0.90;
-            let chord_w = if m <= 2 {
-                2.0 * preset.outer_radius_mm * 0.72
+            let offset_rad = if seq.sector_offset_deg.is_finite() {
+                seq.sector_offset_deg.to_radians()
             } else {
-                2.0 * r_mid * (0.5 * sector_span).sin() * 0.92
+                0.0
             };
+            let base_phi = phi_rad + offset_rad;
+            let sector_phis: Vec<f64> = (0..m).map(|k| base_phi + k as f64 * sector_span).collect();
+
+            // Exact wedge bounding box in an upright sector centered at 12 o'clock (y < 0).
+            let (r_in, r_out) = (preset.inner_radius_mm, preset.outer_radius_mm);
+            let half = 0.5 * sector_span;
+            let (box_w_mm, box_h_mm, box_cy_mm) = if m == 1 {
+                (across, across, 0.0)
+            } else if m == 2 {
+                (across, r_out, -0.5 * r_out)
+            } else {
+                let y_top = -r_out;
+                let y_bot = -r_in * half.cos();
+                let x_half = r_out * half.sin();
+                (2.0 * x_half, y_bot - y_top, 0.5 * (y_top + y_bot))
+            };
+            let need_w = box_w_mm / across;
+            let need_h = box_h_mm / across;
+
             let sector_layers: Vec<crate::artwork::Layer> = seq
                 .all_frames()
-                .map(|fl| {
-                    if fl.x.hypot(fl.y) < 0.15 {
-                        let fit_size = (radial_h.min(chord_w).max(12.0) / across).min(fl.size);
-                        crate::artwork::Layer { x: 0.0, y: -r_mid / across, size: fit_size, ..fl.clone() }
-                    } else {
-                        fl.clone()
+                .enumerate()
+                .map(|(i, fl)| {
+                    let (pw, ph) = comps[i].primary_dimensions().unwrap_or((1, 1));
+                    let (pw_f, ph_f) = (pw.max(1) as f64, ph.max(1) as f64);
+                    let long = pw_f.max(ph_f);
+                    // Aspect-aware cover scaling so every frame fills its wedge edge-to-edge by default.
+                    let cover_size = (need_w * long / pw_f).max(need_h * long / ph_f) * 1.01;
+                    let user_scale = if fl.size.is_finite() && fl.size > 0.0 { fl.size } else { 1.0 };
+                    let ux = if fl.x.is_finite() { fl.x } else { 0.0 };
+                    let uy = if fl.y.is_finite() { fl.y } else { 0.0 };
+                    crate::artwork::Layer {
+                        x: ux,
+                        y: box_cy_mm / across + uy,
+                        size: cover_size * user_scale,
+                        ..fl.clone()
                     }
                 })
                 .collect();
@@ -2840,16 +2863,26 @@ fn solve_sequence_patch(
                     .collect(),
                 ..seq.clone()
             };
-            let comps = flat::load_frame_compositions(&sector_image, Some(1024))?;
+            let sector_comps = flat::load_frame_compositions(&sector_image, Some(1024))?;
+
+            let linear_to_srgb_255 = |v: f64| -> f32 {
+                let c = v.clamp(0.0, 1.0);
+                let s = if c <= 0.0031308 {
+                    12.92 * c
+                } else {
+                    1.055 * c.powf(1.0 / 2.4) - 0.055
+                };
+                (s * 255.0) as f32
+            };
 
             struct SectorCell {
                 cell: u32,
                 x: f64,
                 y: f64,
-                frame_idx: usize,
                 sector_phi: f64,
                 luma: f64,
                 rgb_lin: [f64; 3],
+                rgb_u8: [f32; 3],
             }
 
             let mut active: Vec<SectorCell> = Vec::new();
@@ -2859,100 +2892,204 @@ fn solve_sequence_patch(
                 if !flat::on_ring(x, y, preset) {
                     continue;
                 }
-                let [rx, ry, _] = turn([x, y, 0.0], -phi_rad);
+                let [rx, ry, _] = turn([x, y, 0.0], -base_phi);
                 let ang = rx.atan2(-ry).rem_euclid(std::f64::consts::TAU);
                 let frame_idx =
                     (((ang + 0.5 * sector_span).rem_euclid(std::f64::consts::TAU)) / sector_span).floor() as usize % m;
                 let sector_phi = sector_phis[frame_idx];
                 let [lx_mm, ly_mm, _] = turn([x, y, 0.0], -sector_phi);
                 let (nx, ny) = (lx_mm / across, ly_mm / across);
-                let (rgb, cov) = comps[frame_idx].sample_rgb_alpha(nx, ny);
+                let (rgb, cov) = sector_comps[frame_idx].sample_rgb_alpha(nx, ny);
                 let cov_clamped = cov.clamp(0.0, 1.0) as f64;
                 if cov_clamped > 1e-3 {
-                    let (g, _) = comps[frame_idx].sample_luma_alpha(nx, ny);
+                    let (g, _) = sector_comps[frame_idx].sample_luma_alpha(nx, ny);
                     let lin = (g / 255.0).clamp(0.0, 1.0).powf(2.2) as f64 * cov_clamped;
                     let rgb_lin = [0, 1, 2].map(|ch| srgb_to_linear(rgb[ch]) * cov_clamped);
-                    active.push(SectorCell { cell: c as u32, x, y, frame_idx, sector_phi, luma: lin, rgb_lin });
+                    let rgb_u8 = if cov_clamped >= 0.999 {
+                        rgb
+                    } else {
+                        [0, 1, 2].map(|ch| linear_to_srgb_255(rgb_lin[ch]))
+                    };
+                    active.push(SectorCell { cell: c as u32, x, y, sector_phi, luma: lin, rgb_lin, rgb_u8 });
                 }
             }
 
             let robust_rad = SPATIAL_ROBUST_TILT_DEG.to_radians();
-            let weights: Vec<f32> = active
-                .par_iter()
-                .flat_map_iter(|sc| {
-                    let nominal_pose = eye_and_lamp(seq_opts, lamp, 0.0, sc.sector_phi);
-                    let (target_gt, _) = scene::g_at(
-                        &scene::Scene { light_mm: nominal_pose.1, camera_mm: nominal_pose.0, ..Default::default() },
-                        sc.x,
-                        sc.y,
-                    );
-                    let mut off_dark_poses: Vec<((V3, V3), f64)> = Vec::new();
-                    if m > 1 && suppression > 1e-6 {
-                        let mut others: Vec<usize> = (0..m).filter(|&k| k != sc.frame_idx).collect();
-                        if others.len() > 8 {
-                            let step = others.len() as f64 / 8.0;
-                            others = (0..8)
-                                .map(|j| others[((j as f64 * step).floor() as usize).min(others.len() - 1)])
-                                .collect();
-                        }
-                        let mut kept: Vec<((V3, V3), f64)> = Vec::new();
-                        for oi in others {
-                            let opose = eye_and_lamp(seq_opts, lamp, 0.0, sector_phis[oi]);
-                            let (ogt, _) = scene::g_at(
-                                &scene::Scene { light_mm: opose.1, camera_mm: opose.0, ..Default::default() },
+            match seq.sector_mode {
+                model3d::SectorMode::SingleActive => {
+                    const DEFAULT_SECTOR_SINGLE_SUPPRESSION: f64 = 1.2;
+                    let suppression = seq.suppression.unwrap_or(DEFAULT_SECTOR_SINGLE_SUPPRESSION).clamp(0.0, 3.0);
+                    let theta_lamp = if lamp[0].hypot(lamp[1]) < 1e-6 { 0.0 } else { lamp[0].atan2(lamp[1]) };
+                    let cand_a = (theta_lamp + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::TAU);
+                    let cand_b = (theta_lamp - std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::TAU);
+                    let dist_to_top = |a: f64| {
+                        let d = a.rem_euclid(std::f64::consts::TAU);
+                        d.min(std::f64::consts::TAU - d)
+                    };
+                    let active_az = if dist_to_top(cand_a) <= dist_to_top(cand_b) { cand_a } else { cand_b };
+                    let off_count = m.max(12);
+                    let skip_half = 0.55 * sector_span;
+
+                    let weights: Vec<f32> = active
+                        .par_iter()
+                        .flat_map_iter(|sc| {
+                            let active_turn = sc.sector_phi - active_az;
+                            let nominal_pose = eye_and_lamp(seq_opts, lamp, 0.0, active_turn);
+                            let (target_gt, _) = scene::g_at(
+                                &scene::Scene { light_mm: nominal_pose.1, camera_mm: nominal_pose.0, ..Default::default() },
                                 sc.x,
                                 sc.y,
                             );
-                            let sep = if seq.colour {
-                                smoothstep(1.22, 1.55, gt_ratio(ogt, target_gt))
-                            } else {
-                                smoothstep(1.15, 1.40, gt_ratio(ogt, target_gt))
-                            };
-                            if sep > 0.01 {
-                                kept.push((opose, sep));
+                            let mut off_dark_poses: Vec<((V3, V3), f64)> = Vec::new();
+                            if m > 1 && suppression > 1e-6 {
+                                let mut kept: Vec<((V3, V3), f64)> = Vec::new();
+                                for k_off in 1..off_count {
+                                    let rel = k_off as f64 * std::f64::consts::TAU / off_count as f64;
+                                    let wrap = if rel > std::f64::consts::PI { rel - std::f64::consts::TAU } else { rel };
+                                    if wrap.abs() < skip_half {
+                                        continue;
+                                    }
+                                    let opose = eye_and_lamp(seq_opts, lamp, 0.0, active_turn + rel);
+                                    let (ogt, _) = scene::g_at(
+                                        &scene::Scene { light_mm: opose.1, camera_mm: opose.0, ..Default::default() },
+                                        sc.x,
+                                        sc.y,
+                                    );
+                                    let sep = if seq.colour {
+                                        smoothstep(1.12, 1.38, gt_ratio(ogt, target_gt))
+                                    } else {
+                                        smoothstep(1.10, 1.32, gt_ratio(ogt, target_gt))
+                                    };
+                                    if sep > 0.01 {
+                                        kept.push((opose, sep));
+                                    }
+                                }
+                                if kept.len() > 8 {
+                                    let step = kept.len() as f64 / 8.0;
+                                    kept = (0..8)
+                                        .map(|j| kept[((j as f64 * step).floor() as usize).min(kept.len() - 1)])
+                                        .collect();
+                                }
+                                if !kept.is_empty() {
+                                    let w_off = suppression / kept.len() as f64;
+                                    off_dark_poses.extend(kept.into_iter().map(|(p, sep)| (p, sep * w_off)));
+                                }
                             }
-                        }
-                        if !kept.is_empty() {
-                            let w_off = suppression / kept.len() as f64;
-                            off_dark_poses.extend(kept.into_iter().map(|(p, sep)| (p, sep * w_off)));
-                        }
-                    }
 
-                    if seq.colour {
-                        let sector_poses = colour_poses(seq_opts, lamp, sc.sector_phi);
-                        let lum = 0.2126 * sc.rgb_lin[0] + 0.7152 * sc.rgb_lin[1] + 0.0722 * sc.rgb_lin[2];
-                        if lum > 1e-3 {
-                            let lit_targets: Vec<((V3, V3), f64, [f64; 3])> = sector_poses
-                                .iter()
-                                .map(|&(pose, w)| (pose, w, sc.rgb_lin))
-                                .collect();
-                            solve_colour_cell_hybrid(sc.x, sc.y, seq_opts.exposure, &lit_targets, &off_dark_poses, bg, resp)
-                        } else {
-                            let mut dark_poses: Vec<((V3, V3), f64)> = sector_poses.to_vec();
-                            dark_poses.extend(off_dark_poses);
-                            solve_colour_cell_hybrid(sc.x, sc.y, seq_opts.exposure, &[], &dark_poses, bg, resp)
-                        }
+                            if seq.colour {
+                                let sector_poses = colour_poses(seq_opts, lamp, active_turn);
+                                let lum = 0.2126 * sc.rgb_lin[0] + 0.7152 * sc.rgb_lin[1] + 0.0722 * sc.rgb_lin[2];
+                                if lum > 1e-3 {
+                                    let lit_targets: Vec<((V3, V3), f64, [f64; 3])> = sector_poses
+                                        .iter()
+                                        .map(|&(pose, w)| (pose, w, sc.rgb_lin))
+                                        .collect();
+                                    solve_colour_cell_hybrid(sc.x, sc.y, seq_opts.exposure, &lit_targets, &off_dark_poses, bg, resp)
+                                } else {
+                                    let mut dark_poses: Vec<((V3, V3), f64)> = sector_poses.to_vec();
+                                    dark_poses.extend(off_dark_poses);
+                                    solve_colour_cell_hybrid(sc.x, sc.y, seq_opts.exposure, &[], &dark_poses, bg, resp)
+                                }
+                            } else {
+                                let targets = [
+                                    (nominal_pose, 1.0, sc.luma),
+                                    (tilted_eye_and_lamp(seq_opts, lamp, -robust_rad, active_turn), SPATIAL_ROBUST_WEIGHT, sc.luma),
+                                    (tilted_eye_and_lamp(seq_opts, lamp, robust_rad, active_turn), SPATIAL_ROBUST_WEIGHT, sc.luma),
+                                ];
+                                solve_mono_cell_hybrid(
+                                    sc.x,
+                                    sc.y,
+                                    seq_opts.exposure,
+                                    seq_opts.chroma_weight,
+                                    &targets,
+                                    &off_dark_poses,
+                                    bg,
+                                    resp,
+                                )
+                            }
+                        })
+                        .collect();
+                    let cells: Vec<u32> = active.into_iter().map(|sc| sc.cell).collect();
+                    Ok(Patch { cells, weights })
+                }
+                model3d::SectorMode::Standard => {
+                    let k = resp.options;
+                    let fixed_poses_enh = colour_poses(seq_opts, lamp, phi_rad);
+                    let fixed_poses_orig = original_colour_poses(seq_opts, lamp, phi_rad);
+                    let orig_active_idx: Vec<usize> = if seq.colour && seq.colour_solver == model3d::PictureColourSolver::Original {
+                        (0..k)
+                            .filter(|&j| j == k - 1 || cb.entries.get(j).is_none_or(|e| e.f0 >= 0.29))
+                            .collect()
                     } else {
-                        let targets = [
-                            (nominal_pose, 1.0, sc.luma),
-                            (tilted_eye_and_lamp(seq_opts, lamp, -robust_rad, sc.sector_phi), SPATIAL_ROBUST_WEIGHT, sc.luma),
-                            (tilted_eye_and_lamp(seq_opts, lamp, robust_rad, sc.sector_phi), SPATIAL_ROBUST_WEIGHT, sc.luma),
-                        ];
-                        solve_mono_cell_hybrid(
-                            sc.x,
-                            sc.y,
-                            seq_opts.exposure,
-                            seq_opts.chroma_weight,
-                            &targets,
-                            &off_dark_poses,
-                            bg,
-                            resp,
-                        )
-                    }
-                })
-                .collect();
-            let cells: Vec<u32> = active.into_iter().map(|sc| sc.cell).collect();
-            Ok(Patch { cells, weights })
+                        Vec::new()
+                    };
+
+                    let weights: Vec<f32> = active
+                        .par_iter()
+                        .flat_map_iter(|sc| {
+                            if seq.colour {
+                                match seq.colour_solver {
+                                    model3d::PictureColourSolver::Original => {
+                                        if use_spin {
+                                            let sp = original_colour_poses(seq_opts, lamp, spin_angle(sc.x, sc.y, look));
+                                            solve_colour_cell_original(sc.x, sc.y, sc.rgb_u8, seq_opts.exposure, &sp, &orig_active_idx, resp)
+                                        } else {
+                                            solve_colour_cell_original(sc.x, sc.y, sc.rgb_u8, seq_opts.exposure, &fixed_poses_orig, &orig_active_idx, resp)
+                                        }
+                                    }
+                                    model3d::PictureColourSolver::Enhanced => {
+                                        if use_spin {
+                                            let sp = colour_poses(seq_opts, lamp, spin_angle(sc.x, sc.y, look));
+                                            solve_colour_cell_with_bg(sc.x, sc.y, sc.rgb_u8, seq_opts.exposure, &sp, bg, resp)
+                                        } else {
+                                            let pose_targets: Vec<((V3, V3), f64, [f64; 3])> = fixed_poses_enh
+                                                .iter()
+                                                .map(|&(pose, weight)| (pose, weight, sc.rgb_lin))
+                                                .collect();
+                                            let (fixed_w, beta) = solve_colour_cell_poses_with_beta(
+                                                sc.x, sc.y, seq_opts.exposure, &pose_targets, true, None, resp,
+                                            );
+                                            resolve_dead_zone(dz_fill, bg, fixed_w, beta, || {
+                                                let sp = colour_poses(seq_opts, lamp, spin_angle(sc.x, sc.y, look));
+                                                solve_colour_cell_with_bg(sc.x, sc.y, sc.rgb_u8, seq_opts.exposure, &sp, bg, resp)
+                                            })
+                                        }
+                                    }
+                                }
+                            } else {
+                                let solve_mono_at = |ang: f64| {
+                                    let targets = [
+                                        (eye_and_lamp(seq_opts, lamp, 0.0, ang), 1.0, sc.luma),
+                                        (tilted_eye_and_lamp(seq_opts, lamp, -robust_rad, ang), SPATIAL_ROBUST_WEIGHT, sc.luma),
+                                        (tilted_eye_and_lamp(seq_opts, lamp, robust_rad, ang), SPATIAL_ROBUST_WEIGHT, sc.luma),
+                                    ];
+                                    solve_mono_cell_hybrid_with_beta(
+                                        sc.x,
+                                        sc.y,
+                                        seq_opts.exposure,
+                                        seq_opts.chroma_weight,
+                                        &targets,
+                                        &[],
+                                        resp,
+                                    )
+                                };
+                                if use_spin {
+                                    let (w, beta) = solve_mono_at(spin_angle(sc.x, sc.y, look));
+                                    resolve_dead_zone(model3d::DeadZoneFill::Background, bg, w, beta, || unreachable!())
+                                } else {
+                                    let (fw, fbeta) = solve_mono_at(phi_rad);
+                                    resolve_dead_zone(dz_fill, bg, fw, fbeta, || {
+                                        let (sw, sbeta) = solve_mono_at(spin_angle(sc.x, sc.y, look));
+                                        resolve_dead_zone(model3d::DeadZoneFill::Background, bg, sw, sbeta, || unreachable!())
+                                    })
+                                }
+                            }
+                        })
+                        .collect();
+                    let cells: Vec<u32> = active.into_iter().map(|sc| sc.cell).collect();
+                    Ok(Patch { cells, weights })
+                }
+            }
         }
     }
 }
@@ -3093,17 +3230,21 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
             let denom = (views - 1).max(1) as f64;
             let phi_rad = pos.phi_deg.to_radians();
             let poses: Vec<(V3, V3)> = if img.multiplex == model3d::SequenceMultiplex::Sectors {
-                let count = frame_count.max(12);
-                (0..count)
-                    .map(|k| eye_and_lamp(&seq_opts, pos_lamp, 0.0, phi_rad + k as f64 * std::f64::consts::TAU / count as f64))
-                    .collect()
+                if img.sector_mode == model3d::SectorMode::Standard && !(pos.spin || img.spin) {
+                    vec![eye_and_lamp(&seq_opts, pos_lamp, 0.0, phi_rad)]
+                } else {
+                    let count = frame_count.max(12);
+                    (0..count)
+                        .map(|k| eye_and_lamp(&seq_opts, pos_lamp, 0.0, phi_rad + k as f64 * std::f64::consts::TAU / count as f64))
+                        .collect()
+                }
             } else {
                 (0..views)
                     .map(|v| transform_pose(&seq_opts, pos_lamp, tilt, v as f64 / denom, phi_rad))
                     .collect()
             };
             let on = ("sequence", pos.phi_deg, pos.spin, pos.neutral, &(same_img, frame_mtimes), pos_lamp, &seq_opts, preset);
-            anim_patches.push(kept_patch(&on, resp, || solve_sequence_patch(pos, img, &poses, &seq_opts, pos_lamp, tilt, bg, resp, preset))?);
+            anim_patches.push(kept_patch(&on, resp, || solve_sequence_patch(pos, img, &poses, &seq_opts, pos_lamp, tilt, bg, cb, resp, preset))?);
             anim_poses_list.push(poses);
         }
     }
@@ -3290,10 +3431,8 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
     }
     // Optional outer-rim fiducial pointing toward the design lamp azimuth (12h -> +lamp_xy)
     // so viewers and cameras never inspect the disc 90° rotated into its dead diameter:
-    // - Center outward arrowhead (▲ at d_ang == 0°): broadband 4-band mix so it glows across all
-    //   rotated angles instead of dying above g_t >= 0.35 like single-carrier 0x83.
-    // - Symmetric flanking converging arrows (▶ at -22..-15°, ◀ at +15..+22°): sit just outside
-    //   the g_t = 0 dead diameter so they blaze brightly at the exact design pose (turn = 0°).
+    // - Single center outward arrowhead (▲ at d_ang == 0°): broadband 4-band mix so it glows
+    //   across all rotated angles instead of dying above g_t >= 0.35 like single-carrier 0x83.
     if scene.fiducial {
         let (fid_lamp, fid_opts) = if positions.len() == 1 {
             lit(&positions[0])
@@ -3333,20 +3472,10 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                 .min_by(|&a, &b| leaked_luma(a, gt, gr).total_cmp(&leaked_luma(b, gt, gr)))
                 .unwrap_or(bg)
         };
-        let brightest_at = |x: f64, y: f64| -> (usize, f64) {
-            let (gt, gr) = scene::g_at(&fid_sc, x, y);
-            (0..k)
-                .filter(|&j| j != bg && j != plain)
-                .map(|j| (j, leaked_luma(j, gt, gr)))
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .unwrap_or((broadband_opts[0], 0.0))
-        };
 
         let r_inner_fid = preset.outer_radius_mm - 2.9;
         let r_tip_fid = preset.outer_radius_mm - 0.5;
         let span_r = (r_tip_fid - r_inner_fid).max(0.5);
-        let r_mid = preset.outer_radius_mm - 1.7;
-        let h_r = 1.1;
 
         for c in 0..n * n {
             let (x, y) = at_mm(c);
@@ -3354,14 +3483,14 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                 continue;
             }
             let r = x.hypot(y);
-            if r < preset.outer_radius_mm - 3.3 || r > preset.outer_radius_mm - 0.1 {
+            if r < preset.outer_radius_mm - 3.2 || r > preset.outer_radius_mm - 0.1 {
                 continue;
             }
             let ang = x.atan2(-y);
             let d_ang = (ang - theta_lamp + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
             let a_deg = d_ang.abs().to_degrees();
 
-            if r >= preset.outer_radius_mm - 3.2 && a_deg <= 3.8 {
+            if a_deg <= 3.8 {
                 if !flat_owner.is_empty() {
                     flat_owner[c] = 0;
                 }
@@ -3375,26 +3504,6 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     };
                 if in_arrow {
                     write_broadband(cell, 1.0);
-                } else {
-                    cell[darkest_at(x, y)] = 1.0;
-                }
-            } else if a_deg >= 13.5 && a_deg <= 23.5 {
-                if !flat_owner.is_empty() {
-                    flat_owner[c] = 0;
-                }
-                let cell = &mut weights[c * k..(c + 1) * k];
-                cell.fill(0.0);
-                let in_arrow = a_deg >= 15.0
-                    && a_deg <= 22.0
-                    && (r - r_mid).abs() <= ((a_deg - 15.0) / 7.0).clamp(0.0, 1.0) * h_r + 0.15;
-                if in_arrow {
-                    let (best_j, best_y) = brightest_at(x, y);
-                    if best_y >= 0.08 {
-                        cell[best_j] += 0.75;
-                        write_broadband(cell, 0.25);
-                    } else {
-                        write_broadband(cell, 1.0);
-                    }
                 } else {
                     cell[darkest_at(x, y)] = 1.0;
                 }
@@ -3497,7 +3606,7 @@ mod tests {
         let across = 2.0 * preset.outer_radius_mm;
         let picture = |path: &std::path::Path| SceneImage {
             id: "p".into(), name: "p".into(), width: 32, height: 32, colour: true, exposure: None, text: None,
-            frames: vec![], tilt_deg: 0.0, multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+            frames: vec![], tilt_deg: 0.0, multiplex: Default::default(), hogel_mode: Default::default(), sector_mode: Default::default(), sector_offset_deg: 0.0, strip_width_mm: None, suppression: None, spin: false,
             colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), y: -40.0 / across, size: 40.0 / across, ..crate::artwork::Layer::plain() },
         };
@@ -3571,6 +3680,8 @@ mod tests {
             tilt_deg,
             multiplex,
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm,
             suppression,
             spin,
@@ -3597,7 +3708,7 @@ mod tests {
         let animation = SceneImage {
             id: "p".into(), name: "p".into(), width: 32, height: 32, colour: false, exposure: None, text: None, tilt_deg: 0.0,
             frames: vec![model3d::Frame { id: "f".into(), name: "b".into(), width: 32, height: 32, layer: second }],
-            multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+            multiplex: Default::default(), hogel_mode: Default::default(), sector_mode: Default::default(), sector_offset_deg: 0.0, strip_width_mm: None, suppression: None, spin: false,
             colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
             layer: first,
         };
@@ -3644,7 +3755,7 @@ mod tests {
         let animation = SceneImage {
             id: "p".into(), name: "p".into(), width: 16, height: 16, colour: false, exposure: None, text: None, tilt_deg: 0.0,
             frames: vec![model3d::Frame { id: "f".into(), name: "w".into(), width: 16, height: 16, layer: second }],
-            multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+            multiplex: Default::default(), hogel_mode: Default::default(), sector_mode: Default::default(), sector_offset_deg: 0.0, strip_width_mm: None, suppression: None, spin: false,
             colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
             layer: first,
         };
@@ -3747,7 +3858,7 @@ mod tests {
         let model = star(0.0, 41.0);
         let picture = SceneImage {
             id: "pic".into(), name: "p".into(), width: 16, height: 16, colour: false, exposure: None, text: None,
-            frames: vec![], tilt_deg: 0.0, multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+            frames: vec![], tilt_deg: 0.0, multiplex: Default::default(), hogel_mode: Default::default(), sector_mode: Default::default(), sector_offset_deg: 0.0, strip_width_mm: None, suppression: None, spin: false,
             colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), y: -41.0 / across, size: 30.0 / across, ..crate::artwork::Layer::plain() },
         };
@@ -3821,7 +3932,7 @@ mod tests {
         let picture = |colour: bool, frames: Vec<model3d::Frame>| {
             Item::Picture(SceneImage {
                 id: "p".into(), name: "p".into(), width: 16, height: 16, colour, exposure: None, text: None, tilt_deg: 0.0, frames,
-                multiplex: Default::default(), hogel_mode: Default::default(), strip_width_mm: None, suppression: None, spin: false,
+                multiplex: Default::default(), hogel_mode: Default::default(), sector_mode: Default::default(), sector_offset_deg: 0.0, strip_width_mm: None, suppression: None, spin: false,
                 colour_solver: Default::default(), dead_zone_fill: Default::default(), source_key: None,
                 layer: layer.clone(),
             })
@@ -3887,6 +3998,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -3945,6 +4058,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -4130,6 +4245,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -4203,6 +4320,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -4664,8 +4783,8 @@ mod tests {
             crate::artwork::Layer {
                 path: paths[0].clone(),
                 x: 0.0,
-                y: -41.0 / across,
-                size: 26.0 / across,
+                y: 0.0,
+                size: 1.0,
                 ..crate::artwork::Layer::plain()
             },
         );
@@ -5469,6 +5588,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -5509,25 +5630,23 @@ mod tests {
                 (c, &sol.solved.weights[c * k..(c + 1) * k])
             };
 
-            let (e0, l0) = eye_and_lamp(&opts, lamp_mm, 0.0, 0.0);
-            let sc0 = scene::Scene { light_mm: l0, camera_mm: e0, ..Default::default() };
             let (fx, fy) = pt(theta + 19.0_f64.to_radians(), preset.outer_radius_mm - 1.7);
-            let (hx, hy) = pt(theta + 14.0_f64.to_radians(), preset.outer_radius_mm - 1.7);
-            let (fc, fw) = cell_at(fx, fy);
-            let (hc, hw) = cell_at(hx, hy);
-            let flank_y = cell_luma(fw, &sc0, fx, fy);
-            let halo_y = cell_luma(hw, &sc0, hx, hy);
-            assert!(
-                flank_y >= 0.35 && flank_y >= halo_y * 8.0,
-                "{name}: flanking pointer must blaze at design pose: flank_y={flank_y:.4}, halo_y={halo_y:.4}"
+            let (fc, _) = cell_at(fx, fy);
+            assert_ne!(
+                sol.flat.owner[fc], 0,
+                "{name}: flanking ±19° region must not be overwritten (only center arrowhead kept)"
             );
-            assert_eq!(sol.flat.owner[fc], 0, "{name}: flat_owner must be cleared on flanking pointer");
-            assert_eq!(sol.flat.owner[hc], 0, "{name}: flat_owner must be cleared on flanking halo");
+            let (fx2, fy2) = pt(theta - 19.0_f64.to_radians(), preset.outer_radius_mm - 1.7);
+            let (fc2, _) = cell_at(fx2, fy2);
+            assert_ne!(
+                sol.flat.owner[fc2], 0,
+                "{name}: flanking -19° region must not be overwritten (only center arrowhead kept)"
+            );
 
             let (cx, cy) = pt(theta, preset.outer_radius_mm - 1.5);
             let (cc, cw) = cell_at(cx, cy);
             assert_eq!(sol.flat.owner[cc], 0, "{name}: flat_owner must be cleared on center arrowhead");
-            for turn_deg in [32.0_f64, 90.0_f64] {
+            for turn_deg in [18.0_f64, 32.0_f64, 90.0_f64] {
                 let (et, lt) = eye_and_lamp(&opts, lamp_mm, 0.0, turn_deg.to_radians());
                 let sct = scene::Scene { light_mm: lt, camera_mm: et, ..Default::default() };
                 let center_y = cell_luma(cw, &sct, cx, cy);
@@ -5536,6 +5655,181 @@ mod tests {
                     "{name}: center arrowhead must stay bright at turn={turn_deg}°: center_y={center_y:.4}"
                 );
             }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sectors_fan_fill_per_frame_position_and_modes() {
+        let base_item: Item = serde_json::from_str(
+            r#"{"kind":"picture","id":"sec","path":"a.png","frames":[{"path":"b.png"}],"multiplex":"sectors","x":0,"y":0,"size":1,"rotationDeg":0}"#,
+        )
+        .unwrap();
+        let Item::Picture(pic) = base_item else { panic!("expected Picture") };
+        assert_eq!(pic.sector_mode, model3d::SectorMode::SingleActive);
+        assert_eq!(pic.sector_offset_deg, 0.0);
+        let ser_default = serde_json::to_string(&Item::Picture(pic.clone())).unwrap();
+        assert!(!ser_default.contains("sectorMode"), "default SingleActive skipped: {ser_default}");
+        assert!(!ser_default.contains("sectorOffsetDeg"), "default 0 offset skipped: {ser_default}");
+
+        let custom_serde = SceneImage {
+            sector_mode: model3d::SectorMode::Standard,
+            sector_offset_deg: 22.5,
+            ..pic
+        };
+        let encoded = serde_json::to_string(&Item::Picture(custom_serde.clone())).unwrap();
+        assert!(encoded.contains("\"sectorMode\":\"standard\""), "{encoded}");
+        assert!(encoded.contains("\"sectorOffsetDeg\":22.5"), "{encoded}");
+        let roundtrip: Item = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(roundtrip, Item::Picture(custom_serde));
+
+        let dir = std::env::temp_dir().join(format!("discratcher-sec-v108-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let colors = [
+            [255u8, 45, 45, 255],
+            [45, 225, 45, 255],
+            [45, 95, 255, 255],
+            [245, 215, 45, 255],
+            [240, 70, 220, 255],
+            [45, 225, 225, 255],
+            [250, 140, 40, 255],
+            [235, 235, 235, 255],
+        ];
+        // Portrait 24x40 images verify aspect-aware edge-to-edge cover scaling inside narrow wedges.
+        let paths: Vec<String> = colors
+            .iter()
+            .enumerate()
+            .map(|(i, rgba)| {
+                let p = dir.join(format!("p_{i}.png"));
+                image::RgbaImage::from_pixel(24, 40, image::Rgba(*rgba)).save(&p).unwrap();
+                p.to_string_lossy().into_owned()
+            })
+            .collect();
+
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let bg = design::background_entry(cb).unwrap();
+        let k = resp.options;
+        let opts = Options { grid: 96, distance_mm: 300.0, eye_offset_mm: [0.0, 70.0], ..Default::default() };
+        let phone_flash = [0.0, 70.0, 300.0];
+
+        let mut seq = make_anim_image(
+            "sec8", "Sec8", &paths, 24, 40, 0.0, true, Some(1.0),
+            model3d::SequenceMultiplex::Sectors, None, None, false, Default::default(),
+            crate::artwork::Layer {
+                path: paths[0].clone(),
+                x: 0.0,
+                y: 0.0,
+                size: 1.0,
+                ..crate::artwork::Layer::plain()
+            },
+        );
+        let sc = Scene {
+            lamp_mm: Some(phone_flash),
+            distance_mm: Some(300.0),
+            eye_offset_mm: Some([0.0, 70.0]),
+            ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(seq.clone())])])
+        };
+        let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
+        let is_bg = |w: &[f32]| (0..k).all(|j| if j == bg { w[j] > 0.99 } else { w[j] < 0.01 });
+
+        // Check inner, middle, and outer radii near wedge 0 edges all receive solved weights.
+        for (px, py) in [
+            (0.0, -(preset.inner_radius_mm + 2.0)),
+            (0.0, -(preset.outer_radius_mm - 2.0)),
+            (-12.0, -48.0),
+            (12.0, -48.0),
+        ] {
+            let w = sol.solved.cell(px / across + 0.5, py / across + 0.5).unwrap();
+            assert!(!is_bg(w), "wedge 0 point ({px}, {py}) must be filled edge-to-edge");
+        }
+
+        // SingleActive under Phone Flash aligns sector 0 to active_az=+90° (turn=-90°) and suppresses ortho (turn=0°).
+        let srgb_to_lin = |v: u8| -> f64 {
+            let c = v as f64 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let wedge0_luma = |rot_deg: f64| -> f64 {
+            let (eye, lmp) = eye_and_lamp(&opts, phone_flash, 0.0, rot_deg.to_radians());
+            let px = design::render(&sol.solved, resp, &preset, &ViewSpec::lamp("", eye, lmp), 96, 0.0);
+            let mut sum = 0.0;
+            let mut cnt = 0usize;
+            for py_i in 0..96usize {
+                for px_i in 0..96usize {
+                    let x = ((px_i as f64 + 0.5) / 96.0 - 0.5) * across;
+                    let y = ((py_i as f64 + 0.5) / 96.0 - 0.5) * across;
+                    if x.abs() <= 5.0 && (y + 41.0).abs() <= 5.0 {
+                        let idx = (py_i * 96 + px_i) * 4;
+                        sum += 0.2126 * srgb_to_lin(px[idx]) + 0.7152 * srgb_to_lin(px[idx + 1]) + 0.0722 * srgb_to_lin(px[idx + 2]);
+                        cnt += 1;
+                    }
+                }
+            }
+            sum / cnt.max(1) as f64
+        };
+        let active_y = wedge0_luma(-90.0);
+        let ortho_y = wedge0_luma(0.0);
+        assert!(
+            active_y > ortho_y * 1.5 && active_y > 0.01,
+            "SingleActive under Phone Flash must peak at turn=-90°: active={active_y:.4}, ortho={ortho_y:.4}"
+        );
+
+        // Per-frame independent shift: move frame 0 right and shrink inside wedge 0.
+        seq.layer.x = 0.08;
+        seq.layer.size = 0.35;
+        let sc_shift = Scene {
+            lamp_mm: Some(phone_flash),
+            distance_mm: Some(300.0),
+            eye_offset_mm: Some([0.0, 70.0]),
+            ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(seq.clone())])])
+        };
+        let sol_shift = solve(&sc_shift, &opts, cb, resp, &preset).unwrap();
+        let w_left = sol_shift.solved.cell(-9.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        let w_right = sol_shift.solved.cell(9.0 / across + 0.5, -41.0 / across + 0.5).unwrap();
+        assert!(is_bg(w_left), "shifted small frame 0 should leave left side of wedge 0 empty");
+        assert!(!is_bg(w_right), "shifted small frame 0 should cover right side of wedge 0");
+
+        // Standard mode: spin=true colour=false and colour_solver=Original colour=true both succeed cleanly.
+        let std_mono = SceneImage {
+            layer: crate::artwork::Layer { x: 0.0, y: 0.0, size: 1.0, ..seq.layer.clone() },
+            sector_mode: model3d::SectorMode::Standard,
+            colour: false,
+            spin: true,
+            sector_offset_deg: 15.0,
+            ..seq.clone()
+        };
+        let sc_std_mono = Scene {
+            lamp_mm: Some(phone_flash),
+            distance_mm: Some(300.0),
+            eye_offset_mm: Some([0.0, 70.0]),
+            ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(std_mono)])])
+        };
+        let sol_std_mono = solve(&sc_std_mono, &opts, cb, resp, &preset).unwrap();
+        assert_eq!(sol_std_mono.solved.weights.len(), 96 * 96 * k);
+
+        let std_orig = SceneImage {
+            layer: crate::artwork::Layer { x: 0.0, y: 0.0, size: 1.0, ..seq.layer.clone() },
+            sector_mode: model3d::SectorMode::Standard,
+            colour: true,
+            colour_solver: model3d::PictureColourSolver::Original,
+            spin: true,
+            ..seq
+        };
+        let sc_std_orig = Scene {
+            lamp_mm: Some(phone_flash),
+            distance_mm: Some(300.0),
+            eye_offset_mm: Some([0.0, 70.0]),
+            ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(std_orig)])])
+        };
+        let sol_std_orig = solve(&sc_std_orig, &opts, cb, resp, &preset).unwrap();
+        let lfc_indices: Vec<usize> = cb.entries.iter().enumerate().filter(|(_, e)| e.f0 < 0.29).map(|(j, _)| j).collect();
+        let w_orig = sol_std_orig.solved.cell(0.5, -41.0 / across + 0.5).unwrap();
+        for &lj in &lfc_indices {
+            assert_eq!(w_orig[lj], 0.0, "Standard + Original must not allocate LFC entry {lj}");
         }
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -5919,6 +6213,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -6138,6 +6434,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin: false,
@@ -6235,6 +6533,8 @@ mod tests {
             tilt_deg: 0.0,
             multiplex: Default::default(),
             hogel_mode: Default::default(),
+            sector_mode: Default::default(),
+            sector_offset_deg: 0.0,
             strip_width_mm: None,
             suppression: None,
             spin,
