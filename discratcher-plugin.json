@@ -3,7 +3,7 @@
   "id": "discratcher-holo-solver",
   "name": "Holo Solver Optical Engine",
   "nameZh": "全息光学求解引擎",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "license": "LicenseRef-GPLv3-NC-1.0",
   "author": "whoiswei114514",
   "repository": "https://github.com/whoiswei114514/discratcher-holo-solver-plugin",
@@ -230,7 +230,17 @@
           "max": 3.0,
           "step": 0.05,
           "default": 0.25,
-          "visibleWhen": { "field": "multiplex", "in": ["angle", "sectors"] }
+          "visibleWhen": {
+            "any": [
+              { "field": "multiplex", "equals": "angle" },
+              {
+                "all": [
+                  { "field": "multiplex", "equals": "sectors" },
+                  { "field": "sectorMode", "equals": "singleActive" }
+                ]
+              }
+            ]
+          }
         },
         {
           "type": "toggle",
@@ -239,7 +249,15 @@
           "labelZh": "全角度旋转求解",
           "help": "Solve each cell at its brightest spin azimuth for full 360° tilt animation without dead zones; off solves at a fixed orientation.",
           "helpZh": "每个像素按转到最亮方位时的角度求解倾斜多帧，整圈 360° 铺满动画且无死区；关闭则按固定方位求解（主视角最准）。",
-          "default": false
+          "default": false,
+          "visibleWhen": {
+            "not": {
+              "all": [
+                { "field": "multiplex", "equals": "sectors" },
+                { "field": "sectorMode", "equals": "singleActive" }
+              ]
+            }
+          }
         },
         {
           "type": "segmented",
@@ -249,7 +267,19 @@
           "help": "How fixed-orientation cells inside the dead zone are handled: soft dark background or spin-angle fill.",
           "helpZh": "固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
           "default": "background",
-          "visibleWhen": { "field": "spin", "notEquals": true },
+          "visibleWhen": {
+            "all": [
+              { "field": "spin", "notEquals": true },
+              {
+                "not": {
+                  "all": [
+                    { "field": "multiplex", "equals": "sectors" },
+                    { "field": "sectorMode", "equals": "singleActive" }
+                  ]
+                }
+              }
+            ]
+          },
           "options": [
             { "value": "background", "label": "Dark bg", "labelZh": "柔和暗背景" },
             { "value": "spinFill", "label": "Spin fill", "labelZh": "转角补刻" }
@@ -304,7 +334,12 @@
           "help": "Fixed orientation only (ignored when full-angle spin solve is enabled). How cells inside the dead zone are handled: soft dark background or spin-angle fill.",
           "helpZh": "仅固定方位时生效（开启全角度旋转求解后自动忽略）。固定方位下 |g_t| 落入死区时的处理方式：柔和暗背景平滑退回深色底纹；转角补刻改用旋转最亮角度补刻正常画面，转动预览不留黑带或绿线。",
           "default": "background",
-          "visibleWhen": { "field": "colour", "equals": true },
+          "visibleWhen": {
+            "all": [
+              { "field": "colour", "equals": true },
+              { "field": "spin", "notEquals": true }
+            ]
+          },
           "options": [
             { "value": "background", "label": "Dark bg", "labelZh": "柔和暗背景" },
             { "value": "spinFill", "label": "Spin fill", "labelZh": "转角补刻" }
